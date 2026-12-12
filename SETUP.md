@@ -92,8 +92,14 @@ from deps.
 
 `npm run check:browser` loads the real `index.html` in headless Chrome with fake Supabase rows
 (`test/harness-mock.js`), then drives it (`test/harness-driver.js`, which runs the checks in the
-order below) and runs **86 checks**. The checks live in `test/harness/*-checks.js`, one file per
+order below) and runs **95 checks**. The checks live in `test/harness/*-checks.js`, one file per
 page: `fleet`, `drawer`, `export`, `import`, `pdf`, `alerts`, `usb`, `relock`, `signout`.
+It also opens the three print samples in `test/print-*-sample.html` and checks that their modules
+load and a report page with rows appears, so a broken `import` path fails here too, not only in lint.
+Those samples are then loaded once more with a small script that switches the `@media print` rules
+on and gives the report the printed width (277 mm = A4 landscape minus the 2 x 10 mm side margins of
+`@page wide` in `styles.css`). A pass means no text or table line sticks out of that box into the
+margin of the printout.
 
 - fleet cards, KPI cards, filter chips, hero summary, alert badge
 - drawer: opens, tabs, specs, owner form, hardware tab, history tab (and its cache)
