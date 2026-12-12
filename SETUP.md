@@ -91,7 +91,9 @@ from deps.
 ## Check the pages without an account
 
 `npm run check:browser` loads the real `index.html` in headless Chrome with fake Supabase rows
-(`test/harness-mock.js`), then drives it (`test/harness-driver.js`) and runs **86 checks**:
+(`test/harness-mock.js`), then drives it (`test/harness-driver.js`, which runs the checks in the
+order below) and runs **86 checks**. The checks live in `test/harness/*-checks.js`, one file per
+page: `fleet`, `drawer`, `export`, `import`, `pdf`, `alerts`, `usb`, `relock`, `signout`.
 
 - fleet cards, KPI cards, filter chips, hero summary, alert badge
 - drawer: opens, tabs, specs, owner form, hardware tab, history tab (and its cache)
