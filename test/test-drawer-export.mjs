@@ -3,35 +3,31 @@
 // export dialog must build their DOM with the deps app.js passes (no missing helper, no bad selector).
 import assert from "node:assert/strict";
 import { installDom, all } from "./fake-dom.mjs";
+import { C, badge, createState, icon, noop, toastSpy, usbStatus } from "./fake-app.mjs";
 
 const { el } = installDom();
 const { h } = await import("../report.js");
 const { createDrawer } = await import("../drawer.js");
 const { createExportImport } = await import("../export-import.js");
 
-const C = { ok: "#0f0", warn: "#ff0", bad: "#f00", idle: "#999", accent: "#0ff" };
 const machine = {
   id: "SN-1", hostname: "PC-1", info: { owner_name: "สมชาย", department: "ไอที", updated_by: "admin", updated_at: "2026-12-01" },
   usb: { enabled: true, blocked_count: 0, last_seen: new Date().toISOString(), allowed: [] },
   pc: { last_seen: new Date().toISOString(), updated_at: "v1" },
   inv: { data: { hardware: { manufacturer: "Dell", model: "XPS", cpuName: "i7", totalRAM: "16 GB", osCaption: "Windows 11 Pro" }, disks: [], security: {}, risks: [] } },
 };
-const state = {
-  openId: null, tab: "overview", drawerVersion: null, key: {}, infoReady: true, scansReady: true,
-  scans: new Map(), agents: new Map(), inv: new Map([["SN-1", { data: machine.inv.data, version: "v1" }]]),
-  pcs: [machine.pc], info: [machine.info], swLic: new Map(), swLicReady: true, openApp: null, showLicensed: false,
-};
+const state = createState({
+  inv: new Map([["SN-1", { data: machine.inv.data, version: "v1" }]]),
+  pcs: [machine.pc], info: [machine.info],
+});
 const machines = () => [machine];
-const badge = (text, tone = "") => h("span", { class: `badge ${tone}` }, text);
-const usbStatus = () => ({ key: "locked", label: "ล็อคอยู่", short: "ล็อคอยู่", dot: "online", tone: "ok", color: C.ok, rank: 3 });
-const noop = () => {};
-const toasts = [];
+const toast = toastSpy();
 
 const drawer = createDrawer({
   $: (s) => el(s), CATEGORIES: [{ key: "hardware", label: "ฮาร์ดแวร์", icon: "cpu" }],
-  OWNER_FIELDS: [["first_name", "ชื่อ"], ["department", "แผนก"]], badge, h, machines, state, toast: (m) => toasts.push(m),
+  OWNER_FIELDS: [["first_name", "ชื่อ"], ["department", "แผนก"]], badge, h, machines, state, toast,
   buildTimeline: () => [], ownerTimeline: () => [], client: {}, copyText: noop, decryptPayload: async () => "{}",
-  createDeviceScene: () => ({ setScreen: noop, dispose: noop }), fmtDate: () => "1 ธ.ค. 2569", icon: (n) => h("span", { class: "ico" }, n),
+  createDeviceScene: () => ({ setScreen: noop, dispose: noop }), fmtDate: () => "1 ธ.ค. 2569", icon,
   label: (k) => k, liveTime: () => "—", refresh: noop, securityChecklist: () => ({ score: 80, passed: 4, known: 5, grade: { tone: "ok", label: "ดี" }, items: [] }),
   serialLine: (id) => h("div", { class: "serial" }, id), syncScenes: noop, thaiShortDate: () => "1 ธ.ค. 2569",
   thaiTime: () => "09:00 น.", tone: () => "", unlock: noop, usbStatus, exportMachines: noop, openExport: noop, requestScan: noop,
@@ -57,7 +53,7 @@ const exportImport = createExportImport({
   $: (s) => el(s), C, SORTS: { name: noop }, SUPABASE_URL: "https://x.supabase.co", SUPABASE_ANON_KEY: "k",
   assetXlsx: async () => new Uint8Array([1]), cardEntry: (m) => ({ text: m.hostname.toLowerCase() }), client: {},
   h, icon: (n) => h("span", { class: "ico" }, n), machines, parseImportFile: async () => ({}), refresh: noop,
-  relTime: () => "—", state, templateXlsx: async () => new Uint8Array([1]), toast: (m) => toasts.push(m),
+  relTime: () => "—", state, templateXlsx: async () => new Uint8Array([1]), toast,
   unlock: noop, uploadMachine: async () => {}, yieldToUi: async () => {}, zip: async () => new Uint8Array([1]),
 });
 

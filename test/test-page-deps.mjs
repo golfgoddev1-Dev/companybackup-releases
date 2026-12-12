@@ -56,8 +56,23 @@ function passedKeys(src, name) {
     .map((p) => p.split(":")[0].trim());
 }
 
+// Shared names a module may only use if it takes them from deps. A module that calls client.from()
+// without destructuring `client` throws only when that branch runs, which no page load may reach.
+const SHARED = ["$", "h", "C", "state", "machines", "client", "toast", "badge", "refresh", "unlock", "icon", "relTime", "openDrawer", "current", "getScene", "cardEntry", "SORTS"];
+
 for (const [factory, path] of MODULES) {
-  const wanted = destructured(read(path));
+  const src = read(path);
+  const wanted = destructured(src);
+  const body = src.slice(src.indexOf("} = deps;"));
+  // A module may also define the name itself (fleet.js owns cardEntry, drawer.js owns current).
+  // A dep that is destructured but never used is a leftover from the split; it is kept alive only by
+  // the list below, so this test asks for it to be removed.
+  const uses = (n) => (n === "$" ? /\$\s*\(/.test(body) : new RegExp(`\\b${n}\\b`).test(body));
+  const unused = wanted.filter((n) => !uses(n));
+  assert.deepEqual(unused, [], `${factory}: deps it never uses: ${unused.join(", ")}`);
+  const own = (n) => new RegExp(`(function|const|let)\\s+${n.replace("$", "\\$")}\\b`).test(src);
+  const undeclared = SHARED.filter((n) => !wanted.includes(n) && !own(n) && new RegExp(`\\b${n.replace("$", "\\$")}[.(]`).test(body));
+  assert.deepEqual(undeclared, [], `${factory}: uses ${undeclared.join(", ")} but does not take it from deps`);
   const given = passedKeys(app, factory);
   const missing = wanted.filter((n) => !given.includes(n));
   const extra = given.filter((n) => !wanted.includes(n));

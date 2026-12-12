@@ -1,6 +1,6 @@
 // Run: node test/test-licenses.mjs
 import assert from "node:assert/strict";
-import { windowsSupport, licenseIssues, appsToVerify } from "../licenses.js";
+import { windowsSupport, licenseIssues, appsToVerify } from "../license-rules.js";
 
 assert.equal(windowsSupport(undefined), null);
 assert.equal(windowsSupport({ osCaption: "Microsoft Windows 7 Professional" }).sev, "bad");

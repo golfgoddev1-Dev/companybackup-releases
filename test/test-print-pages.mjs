@@ -9,7 +9,7 @@ const { doc, calls, el } = installDom({ title: "ชื่อเดิมขอ�
 
 // report.js and print-pages.js need the fake DOM in place, so import them after installDom().
 const { h, printHead, printStats, printNote, printSection, printMachineList } = await import("../report.js");
-const { thaiDate, thaiShortDate, thaiTime } = await import("../checkup.js");
+const { thaiDate, thaiShortDate, thaiTime } = await import("../checkup-schedule.js");
 const { createPrintPages } = await import("../print-pages.js");
 
 // ---------------------------------------------------------------- fake app state + helpers

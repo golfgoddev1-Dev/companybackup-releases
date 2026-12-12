@@ -6,6 +6,7 @@
   "scripts": {
     "test": "node test/run-all.mjs",
     "lint": "node scripts/lint.mjs",
-    "check": "npm run lint && npm test"
+    "check": "npm run lint && npm test",
+    "check:browser": "node test/browser-check.mjs"
   }
 }

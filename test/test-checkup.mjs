@@ -1,6 +1,6 @@
 // Run: node test/test-checkup.mjs
 import assert from "node:assert/strict";
-import { buildSchedule, thaiDate, thaiTime } from "../checkup.js";
+import { buildSchedule, thaiDate, thaiTime } from "../checkup-schedule.js";
 
 // Fri 27 Nov 2026, 10:00 Thai time
 const now = Date.parse("2026-11-27T10:00:00+07:00");

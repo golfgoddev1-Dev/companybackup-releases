@@ -1,7 +1,7 @@
 // Printed-report building blocks: cover, summary boxes, numbered sections and machine lists.
 // Shared by the dashboard (app.js) and the print harnesses in test/, so a sample report can never
 // drift from the real one. Pure DOM + Thai date formatting, no app state, nothing to log in to.
-import { thaiDate, thaiTime } from "./checkup.js";
+import { thaiDate, thaiTime } from "./checkup-schedule.js";
 
 // ---- DOM helper: data only ever goes through text nodes ---------------------------------------
 export function h(tag, props, ...kids) {

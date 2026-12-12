@@ -3,6 +3,7 @@
 // so a broken split (missing dep, renamed helper, wrong selector) fails here instead of in the UI.
 import assert from "node:assert/strict";
 import { installDom, all } from "./fake-dom.mjs";
+import { C, badge, createState, noop, sampleMachines, toastSpy, usbStatus } from "./fake-app.mjs";
 
 const { el } = installDom();
 const { h } = await import("../report.js");
@@ -12,23 +13,10 @@ const { createEmailsPage } = await import("../pages/emails.js");
 const { createLicensesPage } = await import("../pages/licenses.js");
 const { createScanPage } = await import("../pages/scan.js");
 
-const C = { ok: "#0f0", warn: "#ff0", bad: "#f00", idle: "#999", accent: "#0ff" };
-const state = {
-  filter: "all", sort: "status", query: "", page: "fleet", pcs: [], info: [], inv: new Map(),
-  scans: new Map(), agents: new Map(), scanBusy: new Set(), scanRun: null, key: {}, scansReady: true,
-  swLic: new Map(), swLicReady: true, openApp: null, showLicensed: false, openId: null, tab: "overview",
-  drawerVersion: null, blocks: [], pending: [], revokes: [], infoReady: true,
-};
-const list = [
-  { id: "SN-1", hostname: "PC-1", info: { owner_name: "สมชาย", department: "ไอที" }, usb: { enabled: true, blocked_count: 0, last_seen: new Date().toISOString() }, pc: { last_seen: new Date().toISOString(), updated_at: "v1" }, inv: { data: { hardware: {} } } },
-  { id: "SN-2", hostname: "PC-2", info: {}, usb: null, pc: null, inv: null },
-];
+const state = createState();
+const list = sampleMachines();
 const machines = () => list;
-const badge = (text, tone = "") => h("span", { class: `badge ${tone}` }, text);
-const usbStatus = () => ({ key: "locked", label: "ล็อคอยู่", short: "ล็อคอยู่", dot: "online", tone: "ok", color: C.ok, rank: 3 });
-const noop = () => {};
-const toasts = [];
-const toast = (m) => toasts.push(m);
+const toast = toastSpy();
 
 // ---------------------------------------------------------------- fleet
 const fleet = createFleetPage({

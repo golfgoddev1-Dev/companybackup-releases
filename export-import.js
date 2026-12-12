@@ -219,5 +219,5 @@ function openImport() {
   updateGoBtn();
 }
 
-  return { openExport, closeExport, openImport, closeImport, exportMachines, download, safeName, today, exportFileName };
+  return { openExport, closeExport, openImport, closeImport, exportMachines };
 }

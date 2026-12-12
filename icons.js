@@ -1,7 +1,7 @@
 // Inline stroke icons (24x24, currentColor). One map for the whole dashboard, so new icons are
 // not pasted into index.html again.
 // Static markup only: nothing here ever receives data from the database or the agent.
-// `h` is the DOM helper from report.js, passed in so this file stays dependency-free.
+import { h } from "./report.js";
 export const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>',
@@ -33,7 +33,7 @@ export const ICONS = {
 };
 
 /** Span holding one inline SVG icon. markup is static, so innerHTML is safe here. */
-export function icon(h, name, size = 16) {
+export function icon(name, size = 16) {
   const span = h("span", { class: "ico", "aria-hidden": "true", style: { display: "inline-grid" } });
   span.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
   return span;

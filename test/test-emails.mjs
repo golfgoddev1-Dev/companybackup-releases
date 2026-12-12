@@ -1,6 +1,6 @@
 // Run: node test/test-emails.mjs
 import assert from "node:assert/strict";
-import { groupEmails, groupStats, ownerName } from "../emails.js";
+import { groupEmails, groupStats, ownerName } from "../email-groups.js";
 
 assert.deepEqual(ownerName({ first_name: "สมชาย", last_name: "ใจดี", nickname: "ชาย" }), { name: "สมชาย ใจดี", nickname: false });
 assert.deepEqual(ownerName({ first_name: " ", nickname: "ชาย" }), { name: "ชาย", nickname: true });

@@ -354,5 +354,6 @@ function renderTable(rows, { searchable = true } = {}) {
 
   function clearHistory() { histCache.clear(); }
 
-  return { openDrawer, closeDrawer, current, renderDrawer, renderDrawerHead, saveOwner, buildDrawerShell, clearHistory };
+  // renderTable is also used by the USB page, which still lives in app.js.
+  return { openDrawer, closeDrawer, current, renderDrawer, clearHistory, renderTable };
 }

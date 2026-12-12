@@ -75,5 +75,5 @@ function renderLicenses(list) {
     ...(apps.length ? [h("h3", null, "โปรแกรมที่ต้องตรวจลิขสิทธิ์ (กดชื่อโปรแกรมเพื่อดูเครื่องและยืนยัน)"), ...apps.map(appSection)] : []));
 }
 
-  return { LIC_STATUS, fetchLicenses, saveLicense, licenseData, renderLicenses };
+  return { fetchLicenses, licenseData, renderLicenses };
 }

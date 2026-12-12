@@ -2,8 +2,8 @@
 // Split out of app.js. The helpers and live state come in through deps, so the bodies are unchanged.
 export function createFleetPage(deps) {
   const {
-    $, C, FILTERS, SORTS, ageSeconds, badge, countUp, h, healthBadge, healthIssues, healthSeverity, icon,
-    lastActivity, liveOnlineBadge, liveTime, machines, openDrawer, ownerLine, relTime, rerender, searchText,
+    $, C, FILTERS, SORTS, badge, countUp, h, healthBadge, healthIssues, healthSeverity,
+    lastActivity, liveOnlineBadge, liveTime, openDrawer, ownerLine, relTime, rerender, searchText,
     serialLine, specLine, state, updateRelTimes, usbStatus, duplicateBadge, outdatedBadge, getScene,
   } = deps;
 
@@ -158,8 +158,10 @@ function renderHero(list) {
     (state.key ? " · ปลดล็อคข้อมูลแล้ว" : " · ข้อมูลเครื่องยังล็อคอยู่");
 }
 
+  // The card cache holds DOM per machine; sign-out drops it so the next user starts clean.
+  function clearCards() { cardCache.clear(); }
+
   return {
-    renderKpis, renderChips, setFilter, cardEntry, visibleMachines, machineCard, renderMachinesTable,
-    renderGrid, renderHero, setView, syncViewButtons,
+    renderKpis, renderChips, setFilter, cardEntry, visibleMachines, renderGrid, renderHero, setView, clearCards,
   };
 }

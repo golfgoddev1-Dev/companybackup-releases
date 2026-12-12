@@ -83,10 +83,24 @@ Files (no build step; the browser loads them as they are):
 - `icons.js` — the inline icon map used by `app.js`
 
 Each page module exports `create…Page(deps)`; `app.js` passes the shared helpers and live state in,
-so the page code has no imports of its own. `test/test-page-deps.mjs` fails if the two lists drift.
+so the page code has no imports of its own. `test/test-page-deps.mjs` fails if the two lists drift,
+and also fails if a module uses a shared name (`client`, `state`, `machines`, …) without taking it
+from deps.
+
+## Check the pages without an account
+
+`npm run check:browser` loads the real `index.html` in headless Chrome with fake Supabase rows
+(`test/harness-mock.js`), then drives it (`test/harness-driver.js`): fleet cards, drawer, export
+dialog, the three PDF reports, the alert popover (open + deny), the USB page and sign-out. It needs Chrome; set `CHROME=/path/to/chrome` if it is
+not in the default place. It is not part of `npm test`.
 - `config.js` — Supabase URL/key, passphrase KDF constants, idle timeout (one copy for both pages)
-- page logic in small modules: `checkup.js`, `emails.js`, `health.js`, `history.js`, `licenses.js`,
-  `scan.js`, `report.js` (print building blocks), `xlsx.js` (Excel write/read), `import.js`, `crypto-v2.js`
+- page logic in small modules: `checkup-schedule.js`, `email-groups.js`, `health.js`, `history.js`,
+  `license-rules.js`, `scan-state.js`, `report.js` (print building blocks), `xlsx.js` (Excel write/read),
+  `import.js`, `crypto-v2.js`
+
+Page logic lives at the top level; the page UI lives in `pages/`. The names never match:
+`checkup-schedule.js` / `pages/checkup.js`, `email-groups.js` / `pages/emails.js`,
+`license-rules.js` / `pages/licenses.js`, `scan-state.js` / `pages/scan.js`.
 - `backup.html` + `backup.js` + `backup.css` — the backup page; `backup-warn.js` holds its pure helpers
 - `scene3d.js` — procedural 3D laptop; `styles.css` — the visual system for both pages
 - `vendor/` — three.js r187, served locally on purpose

@@ -1,10 +1,10 @@
 // Remote scan page: which machines are online, sending request_scan, and the progress table.
 // Split out of app.js; the drawer's scan button uses requestScan() from here too.
-import { scanState, agentState } from "../scan.js";
+import { scanState, agentState } from "../scan-state.js";
 
 export function createScanPage(deps) {
   const {
-    $, C, SCAN_GIVE_UP_MS, badge, current, h, machines, openDrawer, refresh, relTime, state, toast, getScene,
+    $, C, SCAN_GIVE_UP_MS, badge, client, current, h, machines, openDrawer, refresh, relTime, state, toast, getScene,
   } = deps;
 
 // ---- remote scan: the PC's hidden ITAssetChecker --poll task picks requests up within a minute ----

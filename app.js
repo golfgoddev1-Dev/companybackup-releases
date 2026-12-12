@@ -2,12 +2,12 @@ import { createDeviceScene } from "./scene3d.js";
 import { assetXlsx, zip, templateXlsx } from "./xlsx.js";
 import { isV2, decryptV2, importPrivateKey } from "./crypto-v2.js";
 import { parseImportFile, uploadMachine } from "./import.js";
-import { buildSchedule, DEFAULTS as CHECKUP_DEFAULTS, thaiDate, thaiShortDate, thaiTime } from "./checkup.js";
-import { groupEmails, groupStats, ownerName } from "./emails.js";
+import { buildSchedule, DEFAULTS as CHECKUP_DEFAULTS, thaiDate, thaiShortDate, thaiTime } from "./checkup-schedule.js";
+import { groupEmails, groupStats, ownerName } from "./email-groups.js";
 import { healthIssues, healthSeverity, securityChecklist } from "./health.js";
-import { licenseIssues, appsToVerify } from "./licenses.js";
+import { licenseIssues, appsToVerify } from "./license-rules.js";
 import { buildTimeline, ownerTimeline } from "./history.js";
-import { SCAN_GIVE_UP_MS, AGENT_OFFLINE_MS } from "./scan.js";
+import { SCAN_GIVE_UP_MS, AGENT_OFFLINE_MS } from "./scan-state.js";
 import { h, printHead, printStats, printNote, printSection, printMachineList } from "./report.js";
 import { createPrintPages } from "./print-pages.js";
 import { createFleetPage } from "./pages/fleet.js";
@@ -17,7 +17,7 @@ import { createLicensesPage } from "./pages/licenses.js";
 import { createScanPage } from "./pages/scan.js";
 import { createDrawer } from "./drawer.js";
 import { createExportImport } from "./export-import.js";
-import { icon as makeIcon } from "./icons.js";
+import { icon } from "./icons.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, PBKDF2_SALT, PBKDF2_ITERATIONS } from "./config.js";
 const OFFLINE_AFTER_SEC = 90; // UsbGuard heartbeat is every 30s; three missed beats = offline
 const POLL_MS = 15000;
@@ -51,7 +51,6 @@ const state = {
 const $ = (sel, root = document) => root.querySelector(sel);
 
 // Inline icons live in icons.js; `h` is passed in so the icon map stays dependency-free.
-const icon = (name, size = 16) => makeIcon(h, name, size);
 
 // ---- labels: same Thai wording ITAssetChecker uses (Localization.cs) --------------------
 const LABELS = {
@@ -686,18 +685,6 @@ async function setPage(page) {
   if (page === "scan") renderScanPage(machines());
 }
 
-// Printed reports live in print-pages.js; the factory is built on the first click so every value it
-// reads (state, machines()) is the live one.
-let printPages = null;
-const printers = () => printPages ??= createPrintPages({
-  $, h, state, machines, checkupSettings, licenseData, emailData, groupStats, ownerName,
-  personCell, emailCells, EMAIL_HEAD, toast, thaiDate, thaiShortDate, thaiTime,
-  printHead, printStats, printNote, printSection, printMachineList,
-});
-function printCheckup(visits) { return printers().printCheckup(visits); }
-function printLicenses() { return printers().printLicenses(); }
-function printEmails() { return printers().printEmails(); }
-
 // ---- data ----------------------------------------------------------------------------------
 let refreshing = null;
 function refresh() {
@@ -786,11 +773,18 @@ function togglePopover() {
 // Cross-page calls go through the `let` bindings below, which are assigned before the app starts.
 let fleet, checkupPage, emailsPage, licensesPage, scanPage, drawerPage, exportPage;
 
+// The two live 3D scenes: built and disposed by syncScenes() below, read by the fleet and scan pages
+// through getScene(). Declared here because the page factories close over them.
+let heroScene = null;
+let scanScene = null;
+// The drawer is created after fleet/licenses/scan, so those three call it through this one arrow.
+const openDrawerDeferred = (id) => drawerPage.openDrawer(id);
+
 fleet = createFleetPage({
-  $, C, FILTERS, SORTS, ageSeconds, badge, countUp, h, healthBadge, healthIssues, healthSeverity, icon,
-  lastActivity, liveOnlineBadge, liveTime, machines, ownerLine, relTime, rerender, searchText, serialLine,
+  $, C, FILTERS, SORTS, badge, countUp, h, healthBadge, healthIssues, healthSeverity,
+  lastActivity, liveOnlineBadge, liveTime, ownerLine, relTime, rerender, searchText, serialLine,
   specLine, state, updateRelTimes, usbStatus, duplicateBadge, outdatedBadge, getScene: () => heroScene,
-  openDrawer: (id) => drawerPage.openDrawer(id),
+  openDrawer: openDrawerDeferred,
 });
 const { renderKpis, renderChips, renderGrid, renderHero, setFilter, setView, cardEntry, visibleMachines } = fleet;
 
@@ -799,13 +793,13 @@ const { emailData, personCell, EMAIL_HEAD, emailCells, renderEmails } = emailsPa
 
 licensesPage = createLicensesPage({
   $, appsToVerify, badge, client, h, licenseIssues, machines, searchText, showBanner, state, toast,
-  openDrawer: (id) => drawerPage.openDrawer(id),
+  openDrawer: openDrawerDeferred,
 });
 const { fetchLicenses, licenseData, renderLicenses } = licensesPage;
 
 scanPage = createScanPage({
-  $, C, SCAN_GIVE_UP_MS, badge, h, machines, refresh, relTime, state, toast, getScene: () => scanScene,
-  openDrawer: (id) => drawerPage.openDrawer(id),
+  $, C, SCAN_GIVE_UP_MS, badge, client, h, machines, refresh, relTime, state, toast, getScene: () => scanScene,
+  openDrawer: openDrawerDeferred,
   current: () => drawerPage.current(),
 });
 const { fetchScans, fetchAgents, notifyScans, requestScanBulk, renderScanPage, scanOf, agentOf } = scanPage;
@@ -818,20 +812,28 @@ drawerPage = createDrawer({
   agentOf: scanPage.agentOf, scanOf: scanPage.scanOf,
   exportMachines: (ids, onProgress) => exportPage.exportMachines(ids, onProgress),
   openExport: (preselect) => exportPage.openExport(preselect),
-  requestScan: () => scanPage.requestScan(),
+  requestScan: scanPage.requestScan,
 });
-const { openDrawer, closeDrawer, current, renderDrawer } = drawerPage;
+const { openDrawer, closeDrawer, current, renderDrawer, renderTable } = drawerPage;
 
 exportPage = createExportImport({
   $, C, SORTS, SUPABASE_ANON_KEY, SUPABASE_URL, assetXlsx, client, h, icon, machines, parseImportFile,
   refresh, relTime, state, templateXlsx, toast, unlock, uploadMachine, yieldToUi, zip,
-  cardEntry: (m) => fleet.cardEntry(m),
+  cardEntry: fleet.cardEntry,
 });
 const { openExport, openImport, closeExport, closeImport } = exportPage;
 
+// Printed reports. checkupSettings lives in the check-up page below, so it reads through this arrow
+// instead of a value; everything else is ready by now.
+const printers = createPrintPages({
+  $, h, state, machines, licenseData, emailData, groupStats, ownerName, personCell, emailCells, EMAIL_HEAD,
+  toast, thaiDate, thaiShortDate, thaiTime, printHead, printStats, printNote, printSection, printMachineList,
+  checkupSettings: () => checkupPage.checkupSettings(),
+});
+
 checkupPage = createCheckupPage({
   $, CHECKUP_DEFAULTS, badge, buildSchedule, client, h, machines, state, thaiDate, thaiShortDate, thaiTime,
-  toast, printCheckup,
+  toast, printCheckup: printers.printCheckup,
 });
 const { checkupSettings, loadCheckupSettings, checkupSchedule, renderCheckup, fillCheckupForm, saveCheckupForm } = checkupPage;
 
@@ -891,7 +893,7 @@ $("#signOut").addEventListener("click", async () => {
   state.timers = [];
   closeDrawer();
   state.key = null; state.inv.clear(); state.sig = null; checkupPage.reset();
-  cardCache.clear();
+  fleet.clearCards();
   heroScene?.dispose(); heroScene = null;
   scanScene?.dispose(); scanScene = null;
   $("#kpis").replaceChildren();
@@ -907,9 +909,9 @@ $("#importModal").addEventListener("click", e => { if (e.target.classList.contai
 fillCheckupForm();
 $("#checkupSettings").addEventListener("input", saveCheckupForm);
 $("#checkupSettings").addEventListener("submit", e => e.preventDefault());
-$("#checkupPrintAll").addEventListener("click", () => printCheckup(checkupSchedule(machines()).visits));
-$("#emailsPrint").addEventListener("click", printEmails);
-$("#licensesPrint").addEventListener("click", printLicenses);
+$("#checkupPrintAll").addEventListener("click", () => printers.printCheckup(checkupSchedule(machines()).visits));
+$("#emailsPrint").addEventListener("click", () => printers.printEmails());
+$("#licensesPrint").addEventListener("click", () => printers.printLicenses());
 $("#scanAllBtn").addEventListener("click", () => {
   const ids = machines().filter(m => agentOf(m) === "online" && !["waiting", "scanning"].includes(scanOf(m))).map(m => m.id);
   requestScanBulk(ids);

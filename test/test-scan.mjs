@@ -1,6 +1,6 @@
 // Run: node test/test-scan.mjs
 import assert from "node:assert/strict";
-import { scanState, SCAN_GIVE_UP_MS, FAILED_SHOWN_MS, agentState, AGENT_OFFLINE_MS } from "../scan.js";
+import { scanState, SCAN_GIVE_UP_MS, FAILED_SHOWN_MS, agentState, AGENT_OFFLINE_MS } from "../scan-state.js";
 
 const t0 = Date.parse("2026-11-30T10:00:00Z");
 const iso = ms => new Date(ms).toISOString();
