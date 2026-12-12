@@ -10,7 +10,9 @@ export function createDrawer(deps) {
 
 // ---- drawer --------------------------------------------------------------------------------
 let deviceScene = null;
+let opener = null; // the card that opened the drawer, so Escape can hand the focus back
 function openDrawer(id) {
+  opener = document.activeElement;
   state.openId = id;
   state.tab = "overview";
   state.drawerVersion = null;
@@ -29,6 +31,9 @@ function closeDrawer() {
   $("#drawer").setAttribute("aria-hidden", "true");
   const scene = deviceScene;
   deviceScene = null;
+  const back = opener;
+  opener = null;
+  setTimeout(() => { if (back?.isConnected) back.focus(); }, 0);
   setTimeout(() => scene?.dispose(), 600);
 }
 

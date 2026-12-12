@@ -45,7 +45,7 @@
   });
 
   const ctx = { $, text, wait, check, errors, openCard, clickTab, openPage, inventory };
-  const PAGES = ["fleet", "drawer", "export", "import", "pdf", "alerts", "usb", "licences", "checkup", "scan", "emails", "relock", "signout", "errors"];
+  const PAGES = ["fleet", "drawer", "export", "import", "pdf", "alerts", "usb", "licences", "checkup", "scan", "emails", "keyboard", "relock", "signout", "errors"];
 
   async function run() {
     await wait(2500); // app.js: getSession -> showApp -> refresh

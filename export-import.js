@@ -62,11 +62,26 @@ async function exportMachines(ids, onProgress = () => {}) {
   return true;
 }
 
-function closeExport() { $("#exportModal").classList.add("hidden"); }
+// A dialog remembers the control that opened it, takes the focus itself, and hands the focus back on close.
+function openModal(sel, focusIn) {
+  const modal = $(sel);
+  modal._opener = document.activeElement;
+  modal.classList.remove("hidden");
+  setTimeout(() => $(focusIn).querySelector("input, button")?.focus(), 30);
+}
+function closeModal(sel) {
+  const modal = $(sel);
+  modal.classList.add("hidden");
+  const back = modal._opener;
+  modal._opener = null;
+  if (back?.isConnected) back.focus();
+}
+
+function closeExport() { closeModal("#exportModal"); }
 
 function openExport(preselect = []) {
-  const modal = $("#exportModal"), panel = $("#exportPanel");
-  modal.classList.remove("hidden");
+  openModal("#exportModal", "#exportPanel");
+  const panel = $("#exportPanel");
   const heading = [h("h2", null, icon("sheet", 20), "ส่งออกข้อมูลเครื่องเป็น Excel"),
     h("p", { class: "muted" }, "รูปแบบเดียวกับปุ่ม Export Excel ของ ITAssetChecker · 1 ไฟล์ต่อ 1 เครื่อง · เลือกหลายเครื่องจะได้ไฟล์ .zip แตกออกมาเป็นโฟลเดอร์แยกตามแผนก")];
 
@@ -78,7 +93,6 @@ function openExport(preselect = []) {
       h("form", { on: { submit: async e => { e.preventDefault(); const p = input.value; input.value = ""; if (p && await unlock(p)) openExport(preselect); } } },
         input, h("button", { class: "btn primary", type: "submit" }, icon("unlock", 16), "ปลดล็อค"))),
       h("div", { class: "modal-foot" }, h("button", { class: "btn", type: "button", on: { click: closeExport } }, "ปิด")));
-    setTimeout(() => input.focus(), 30);
     return;
   }
 
@@ -134,11 +148,11 @@ function openExport(preselect = []) {
 // ---- Import: historical machines from a filled-in .xlsx template ---------------------------
 // Serial-number collision rule (explicit, not guessed): if a machine_id already has a row in
 // `computers`, ask per file whether to overwrite it or skip — never silently overwrite real data.
-function closeImport() { $("#importModal").classList.add("hidden"); }
+function closeImport() { closeModal("#importModal"); }
 
 function openImport() {
-  const modal = $("#importModal"), panel = $("#importPanel");
-  modal.classList.remove("hidden");
+  openModal("#importModal", "#importPanel");
+  const panel = $("#importPanel");
   const heading = [h("h2", null, icon("upload", 20), "นำเข้าข้อมูลเครื่องเก่า"),
     h("p", { class: "muted" }, "1 ไฟล์ Excel ต่อ 1 เครื่อง รูปแบบเดียวกับที่ ITAssetChecker ส่งออก (เพิ่มชีท Owner) · เลือกได้หลายไฟล์พร้อมกัน")];
 

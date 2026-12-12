@@ -94,12 +94,13 @@ from deps.
 (`test/harness-mock.js`), then drives it (`test/harness-driver.js`, which runs the checks in the
 order below). The backup page gets the same treatment: `backup.html` with `test/backup-harness-mock.js`
 and `test/backup-harness-driver.js`, which keeps every RPC call in `window.__rpc` so a check can
-prove what the page sent. Together they run **124 checks**. The dashboard checks live in
+prove what the page sent. Together they run **135 checks**. The dashboard checks live in
 `test/harness/*-checks.js`, one file per page: `fleet`, `drawer`, `export`, `import`, `pdf`,
-`alerts`, `usb`, `licences`, `checkup`, `scan`, `emails`, `relock`, `signout`, `errors` (and `backup`
-for the backup page). `licences`, `checkup`, `scan` and `emails` only check the work: counts worked
-out from the inventories, the licence confirm, the saved check-up settings, `request_scan`, and the
-addresses grouped by domain.
+`alerts`, `usb`, `licences`, `checkup`, `scan`, `emails`, `keyboard`, `relock`, `signout`, `errors`
+(and `backup` for the backup page). `keyboard` closes the drawer and both dialogs with Escape and
+checks that the focus lands back on the card or button that opened them. `licences`, `checkup`, `scan` and `emails` only check the work: counts worked
+out from the inventories, the licence confirm, the saved check-up settings, `request_scan` and the
+row it turns into (waiting, then scanning), and the addresses grouped by domain.
 It also opens the three print samples in `test/print-*-sample.html` and checks that their modules
 load and a report page with rows appears, so a broken `import` path fails here too, not only in lint.
 Those samples are then loaded once more with a small script that switches the `@media print` rules
@@ -107,7 +108,9 @@ on and gives the report the printed width (277 mm = A4 landscape minus the 2 x 1
 `@page wide` in `styles.css`). A pass means no text or table line sticks out of that box into the
 margin of the printout. The same layout also answers whether a page break can cut a row in half:
 no row may be taller than the 186mm of a page, `thead` must still be `table-header-group` so the
-column header repeats, and every `tr` must keep `break-inside: avoid`.
+column header repeats, and every `tr` must keep `break-inside: avoid`. Every section heading must
+keep `break-after: avoid`, so a heading is never left alone at the bottom of a page. The check-up
+slip's signature blocks must fit their page, and the last one must sit on the last sheet.
 
 - fleet cards, KPI cards, filter chips, hero summary, alert badge
 - drawer: opens, tabs, specs, owner form, hardware tab, history tab (and its cache)

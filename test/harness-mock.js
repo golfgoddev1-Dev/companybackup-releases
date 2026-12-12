@@ -25,13 +25,18 @@
       blocked_at: ago(0), decision: null, decided_by: null, decided_at: null, applied_at: null, apply_note: null, allow_hours: null },
   ];
 
+  // request_scan() rows land here, so the scan page sees the "waiting" state after a click.
+  // window.__claimScans() plays the PC picking the request up.
+  const scanRequests = [];
+  window.__claimScans = () => scanRequests.forEach((r) => { r.claimed_at = new Date().toISOString(); });
+
   const rowsFor = (table) => ({
     usbguard_machines: usb,
     computers: pcs,
     machine_info: info,
     usbguard_block_events: blocks,
     usbguard_revocations: [],
-    scan_requests: [],
+    scan_requests: scanRequests,
     scan_agents: [{ machine_id: "SN-1", last_seen: ago(0) }],
     software_licenses: [],
     computers_history: [],
@@ -70,7 +75,11 @@
   window.supabase = {
     createClient: () => ({
       from: query,
-      rpc: async (fn, args) => { window.__rpcs.push({ fn, args }); return { data: { ok: true, created: 1, skipped: [] }, error: null }; },
+      rpc: async (fn, args) => {
+        window.__rpcs.push({ fn, args });
+        if (fn === "request_scan") scanRequests.push({ machine_id: args.p_machine_id, requested_at: new Date().toISOString(), claimed_at: null });
+        return { data: { ok: true, created: 1, skipped: [] }, error: null };
+      },
       channel: () => channel,
       removeChannel: () => {},
       realtime: { setAuth: async () => {} },

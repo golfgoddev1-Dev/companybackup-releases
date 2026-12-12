@@ -100,7 +100,7 @@ for (const page of PAGES) {
 // it prints with no URL parameters.
 const SAMPLES = [
   { name: "report", file: "test/print-report-sample.html", title: "รายงานลิขสิทธิ์ซอฟต์แวร์", minRows: 100 },
-  { name: "checkup", file: "test/print-checkup-sample.html", title: "ใบนัดเข้าตรวจเช็คคอมพิวเตอร์", minRows: 30 },
+  { name: "checkup", file: "test/print-checkup-sample.html", title: "ใบนัดเข้าตรวจเช็คคอมพิวเตอร์", minRows: 30, sign: true },
   { name: "email", file: "test/print-email-sample.html", title: "รายงานอีเมลผู้ใช้งาน", minRows: 80 },
 ];
 // ---- printed layout: the print rules sit in "@media print", so this script turns them on, gives the
@@ -133,14 +133,26 @@ const MEASURE = `
     const rows = [...box.querySelectorAll("tr")];
     const split = rows.filter((tr) => tr.getBoundingClientRect().height > PAGE_H)
       .map((tr) => [...tr.children].slice(0, 2).map((c) => c.textContent.trim()).join(" ") || "header row");
+    // A section heading must not be left alone at the bottom of a page (break-after: avoid), and the
+    // signature block must sit on the last sheet, not spill onto one more.
+    const heads = [...box.querySelectorAll(".print-section h2")];
+    const signs = [...box.querySelectorAll(".print-sign")]; // one per printed page here, so the last one must be on the last page
+    const lift = (s) => Math.round(s.getBoundingClientRect().bottom - s.closest(".print-page").getBoundingClientRect().top);
     done({
       width: Math.round(br.width), rows: rows.length, count: bad.length, bad: bad.slice(0, 3),
       split: split.length, splitRows: split.slice(0, 3),
       headsRepeat: [...box.querySelectorAll("thead")].every((t) => getComputedStyle(t).display === "table-header-group"),
       rowsWhole: rows.every((tr) => getComputedStyle(tr).breakInside === "avoid"),
+      heads: heads.length,
+      looseHeads: heads.filter((h) => getComputedStyle(h).breakAfter !== "avoid").length,
+      signOk: !signs.length || (signs.at(-1).closest(".print-page") === [...box.querySelectorAll(".print-page")].at(-1)
+        && signs.every((s) => getComputedStyle(s).breakInside === "avoid" && lift(s) <= PAGE_H)),
+      sign: signs.length ? { count: signs.length, whole: signs.map((s) => getComputedStyle(s).breakInside).join(","), lift: signs.map(lift).join(",") } : null,
     });
   } catch (e) { done({ error: String((e && e.message) || e) }); }
 })();`;
+
+const MISSING = "the measuring script did not answer"; // detail text shared by every printed check
 
 for (const s of SAMPLES) {
   let page;
@@ -162,11 +174,20 @@ for (const s of SAMPLES) {
 
   check(`sample ${s.name}: print fits the page (${printed && printed.width ? `${printed.width}px wide, ${printed.rows} rows` : "no measurement"})`,
     !!printed && printed.count === 0,
-    !printed ? "the measuring script did not answer" : printed.error || (printed.count ? `${printed.bad.join(", ")} past the 277mm content box` : ""));
+    !printed ? MISSING : printed.error || (printed.count ? `${printed.bad.join(", ")} past the 277mm content box` : ""));
+
+  check(`sample ${s.name}: ${printed ? printed.heads : 0} section heading(s) stay with their tables`,
+    !!printed && printed.heads > 0 && printed.looseHeads === 0,
+    !printed ? MISSING : printed.error || (printed.heads ? `${printed.looseHeads} heading(s) lack break-after: avoid` : "no .print-section h2"));
+
+  if (s.sign)
+    check(`sample ${s.name}: every signature block fits its page and the last one is on the last sheet`,
+      !!printed && printed.signOk === true,
+      !printed ? MISSING : printed.error || JSON.stringify(printed.sign));
 
   check(`sample ${s.name}: page breaks keep rows whole`,
     !!printed && printed.split === 0 && printed.headsRepeat && printed.rowsWhole,
-    !printed ? "the measuring script did not answer" : printed.error || (printed.split ? `${printed.split} row(s) taller than one page, so they are cut: ${printed.splitRows.join(", ")}`
+    !printed ? MISSING : printed.error || (printed.split ? `${printed.split} row(s) taller than one page, so they are cut: ${printed.splitRows.join(", ")}`
       : !printed.headsRepeat ? "a table header would not repeat on the next page"
         : !printed.rowsWhole ? "a row could be cut in half (break-inside is not avoid)" : ""));
 }
