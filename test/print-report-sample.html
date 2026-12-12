@@ -16,7 +16,8 @@
 <body class="noise">
 <div id="printReport"></div>
 <script type="module">
-import { h, printHead, printStats, printNote, printSection, printMachineList } from "../report.js";
+import { h } from "../dom.js";
+import { printHead, printStats, printNote, printSection, printMachineList } from "../report.js";
 
 // Row counts come from the URL so both a small report (?win=3&lic=2&app=4) and a long one can be checked.
 const param = (key, fallback) => { const v = new URLSearchParams(location.search).get(key); return v == null ? fallback : Number(v); };

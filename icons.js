@@ -1,7 +1,7 @@
 // Inline stroke icons (24x24, currentColor). One map for the whole dashboard, so new icons are
 // not pasted into index.html again.
 // Static markup only: nothing here ever receives data from the database or the agent.
-import { h } from "./report.js";
+import { h } from "./dom.js";
 export const ICONS = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
   refresh: '<path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/>',

@@ -44,11 +44,13 @@
   window.__lastWrite = null;
   function query(table) {
     const write = (op) => (payload) => { window.__writes++; window.__lastWrite = { table, op, payload }; return q; };
+    const eqs = []; // eq() narrows the rows, so a lookup for a missing serial finds nothing
     const q = {
-      select: () => q, in: () => q, is: () => q, gte: () => q, eq: () => q, neq: () => q,
+      select: () => q, in: () => q, is: () => q, gte: () => q, neq: () => q,
       order: () => q, limit: () => q,
+      eq: (key, value) => { eqs.push([key, value]); return q; },
       update: write("update"), insert: write("insert"), upsert: write("upsert"), delete: write("delete"),
-      then: (resolve) => resolve({ data: rowsFor(table), error: null }),
+      then: (resolve) => resolve({ data: rowsFor(table).filter((r) => eqs.every(([k, v]) => String(r[k]) === String(v))), error: null }),
     };
     return q;
   }
@@ -81,6 +83,16 @@
   // window.print() would block headless Chrome; count the calls instead.
   window.__printCalls = 0;
   window.print = () => { window.__printCalls++; };
+
+  // The import upload posts to the RPC endpoint; keep the check off the network.
+  window.__uploads = 0;
+  window.fetch = async () => { window.__uploads++; return { ok: true, status: 201, text: async () => "" }; };
+
+  // A real download leaves headless Chrome waiting for a file; record what the app tries to save.
+  window.__downloads = [];
+  HTMLAnchorElement.prototype.click = function () {
+    window.__downloads.push({ name: this.getAttribute("download"), href: this.getAttribute("href") });
+  };
 
   // Headless Chrome dismisses confirm() dialogs, which the app treats as "cancel". Answer yes and
   // count the calls, so the allow / revoke buttons can be driven; set __confirmAnswer = false to

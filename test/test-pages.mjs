@@ -6,7 +6,7 @@ import { installDom, all } from "./fake-dom.mjs";
 import { C, badge, createState, noop, sampleMachines, toastSpy, usbStatus } from "./fake-app.mjs";
 
 const { el } = installDom();
-const { h } = await import("../report.js");
+const { h } = await import("../dom.js");
 const { createFleetPage } = await import("../pages/fleet.js");
 const { createCheckupPage } = await import("../pages/checkup.js");
 const { createEmailsPage } = await import("../pages/emails.js");

@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { installDom, all } from "./fake-dom.mjs";
 
 installDom();
-const { h, printHead, printStats, printNote, printSection, printMachineList } = await import("../report.js");
+const { h } = await import("../dom.js");
+const { printHead, printStats, printNote, printSection, printMachineList } = await import("../report.js");
 
 // An empty section prints nothing at all (no blank page with a heading).
 assert.equal(printSection(1, "ไม่มีข้อมูล", ["ก"], []), null);

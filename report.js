@@ -2,31 +2,9 @@
 // Shared by the dashboard (app.js) and the print harnesses in test/, so a sample report can never
 // drift from the real one. Pure DOM + Thai date formatting, no app state, nothing to log in to.
 import { thaiDate, thaiTime } from "./checkup-schedule.js";
+import { h } from "./dom.js";
 
-// ---- DOM helper: data only ever goes through text nodes ---------------------------------------
-export function h(tag, props, ...kids) {
-  const node = document.createElement(tag);
-  if (props) {
-    for (const [k, v] of Object.entries(props)) {
-      if (v == null || v === false) continue;
-      if (k === "class") node.className = v;
-      else if (k === "text") node.textContent = v;
-      else if (k === "style") for (const [sk, sv] of Object.entries(v)) { if (sv != null) node.style.setProperty(sk.startsWith("--") ? sk : sk.replace(/[A-Z]/g, c => "-" + c.toLowerCase()), sv); }
-      else if (k === "dataset") Object.assign(node.dataset, v);
-      else if (k === "on") for (const [ev, fn] of Object.entries(v)) node.addEventListener(ev, fn);
-      else node.setAttribute(k, v === true ? "" : v);
-    }
-  }
-  append(node, kids);
-  return node;
-}
-function append(node, kids) {
-  for (const k of kids.flat(Infinity)) {
-    if (k == null || k === false) continue;
-    node.append(k instanceof Node ? k : document.createTextNode(String(k)));
-  }
-  return node;
-}
+
 
 // ---- report parts -----------------------------------------------------------------------------
 // Title block: report name + description on the left, date and print time on the right.

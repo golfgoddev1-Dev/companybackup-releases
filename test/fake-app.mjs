@@ -1,6 +1,6 @@
 // Shared fixtures for the page render tests. One copy of the fake deps means a module that grows a
 // new dep is fixed in one place, not in every test that builds the page.
-import { h } from "../report.js";
+import { h } from "../dom.js";
 
 export const C = { ok: "#0f0", warn: "#ff0", bad: "#f00", idle: "#999", accent: "#0ff" };
 export const noop = () => {};

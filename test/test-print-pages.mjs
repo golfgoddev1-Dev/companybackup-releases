@@ -7,8 +7,9 @@ import { installDom, all } from "./fake-dom.mjs";
 
 const { doc, calls, el } = installDom({ title: "ชื่อเดิมของแท็บ" });
 
-// report.js and print-pages.js need the fake DOM in place, so import them after installDom().
-const { h, printHead, printStats, printNote, printSection, printMachineList } = await import("../report.js");
+// dom.js, report.js and print-pages.js need the fake DOM in place, so import them after installDom().
+const { h } = await import("../dom.js");
+const { printHead, printStats, printNote, printSection, printMachineList } = await import("../report.js");
 const { thaiDate, thaiShortDate, thaiTime } = await import("../checkup-schedule.js");
 const { createPrintPages } = await import("../print-pages.js");
 
