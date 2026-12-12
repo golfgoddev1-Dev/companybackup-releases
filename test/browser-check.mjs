@@ -1,6 +1,8 @@
 // Run: node test/browser-check.mjs   (needs Chrome; not part of npm test)
 // Loads the real index.html with test/harness-mock.js (fake Supabase rows, no account, no network),
 // drives it with test/harness-driver.js in headless Chrome, and reports what passed.
+// The backup page gets the same treatment: backup.html + test/backup-harness-mock.js +
+// test/backup-harness-driver.js.
 // Then opens the print samples in test/print-*-sample.html, so a broken module path in their inline
 // <script type="module"> shows up here (lint catches it earlier, this proves the page really paints).
 // Last, it lays each print sample out at the printed width and checks that no text or table line
@@ -11,7 +13,6 @@ import { spawn } from "node:child_process";
 import { extname, join } from "node:path";
 
 const root = process.cwd();
-const HARNESS = "_harness.html";
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml" };
 
 const CHROME = [
@@ -22,13 +23,24 @@ const CHROME = [
 ].filter(Boolean).find((p) => existsSync(p));
 if (!CHROME) { console.error("Chrome not found; set CHROME=/path/to/chrome"); process.exit(2); }
 
-// index.html with the CDN supabase replaced by the mock, plus the driver after app.js.
-let html = readFileSync(join(root, "index.html"), "utf8");
-html = html.replace(/<script src="https:\/\/cdn\.jsdelivr\.net[^>]*><\/script>/, '<script src="test/harness-mock.js"></script>');
-html = html.replace('<script type="module" src="app.js"></script>',
-  '<script type="module" src="app.js"></script>\n<script type="module" src="test/harness-driver.js"></script>');
-if (!html.includes("harness-mock.js")) { console.error("could not inject the mock into index.html"); process.exit(2); }
-writeFileSync(join(root, HARNESS), html);
+// One page to drive: the real HTML with the CDN Supabase swapped for a mock, plus the driver after
+// the page script (both are modules, so the driver runs once the page has set itself up). Each page
+// writes its own results into #results; the files are generated and deleted again.
+const PAGES = [
+  { name: "dashboard", source: "index.html", script: "app.js", mock: "test/harness-mock.js", driver: "test/harness-driver.js" },
+  { name: "backup", source: "backup.html", script: "backup.js", mock: "test/backup-harness-mock.js", driver: "test/backup-harness-driver.js" },
+];
+
+/** The real HTML with the CDN Supabase swapped for a mock, and the driver added after the page script. */
+function harnessHtml({ source, script, mock, driver }) {
+  const html = readFileSync(join(root, source), "utf8")
+    .replace(/<script src="https:\/\/cdn\.jsdelivr\.net[^>]*><\/script>/, `<script src="${mock}"></script>`)
+    .replace(`<script type="module" src="${script}"></script>`,
+      `<script type="module" src="${script}"></script>\n<script type="module" src="${driver}"></script>`);
+  for (const need of [mock, driver])
+    if (!html.includes(need)) { console.error(`could not inject ${need} into ${source}`); process.exit(2); }
+  return html;
+}
 
 const server = createServer((req, res) => {
   const path = join(root, decodeURIComponent(req.url.split("?")[0]).replace(/^\/+/, "") || "index.html");
@@ -51,6 +63,12 @@ const dump = (path) => new Promise((resolve, reject) => {
   p.on("close", (code) => (code === 0 ? resolve(out) : reject(new Error(`chrome exit ${code}\n${err.slice(-800)}`))));
 });
 
+/** Write a generated page, load it in Chrome, and delete it again. */
+const loadPage = async (file, html) => {
+  writeFileSync(join(root, file), html);
+  try { return await dump(file); } finally { try { unlinkSync(join(root, file)); } catch {} }
+};
+
 const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 /** What a page wrote into <pre id="results">, or null when it did not get that far. */
 const results = (page) => {
@@ -58,16 +76,24 @@ const results = (page) => {
   return m ? JSON.parse(unescape(m[1])) : null;
 };
 
-const dom = await dump(HARNESS);
-try { unlinkSync(join(root, HARNESS)); } catch {}
-const started = results(dom);
-if (!started) {
-  console.error("no #results in the page — the driver did not finish");
-  console.error(dom.slice(0, 1200));
-  process.exit(1);
-}
-const { checks, errors } = started;
+const checks = [];
+const errors = [];
 const check = (name, ok, detail = "") => checks.push({ name, ok: !!ok, detail: String(detail) });
+
+for (const page of PAGES) {
+  let dom = null;
+  try { dom = await loadPage(`_harness-${page.script.replace(/\.js$/, "")}.html`, harnessHtml(page)); }
+  catch (e) { check(`${page.name}: page opens`, false, e.message); continue; }
+
+  const started = results(dom);
+  if (!started) {
+    check(`${page.name}: driver finished`, false, "no #results in the page");
+    console.error(`${page.name}: no #results in the page — the driver did not finish\n${dom.slice(0, 1200)}`);
+    continue;
+  }
+  checks.push(...started.checks);
+  errors.push(...started.errors.map((e) => `${page.name}: ${e}`));
+}
 
 // ---- print samples: they load ../dom.js, ../report.js and ../checkup-schedule.js by relative path,
 // so a wrong path leaves the page blank. Each line names the title it must print and the least rows
@@ -129,12 +155,10 @@ for (const s of SAMPLES) {
     rows < s.minRows ? `expected at least ${s.minRows} rows` : "report title missing");
 
   // The same page again, now with the measuring script and at the printed width.
-  const file = `_print-${s.name}.html`;
-  writeFileSync(join(root, file), readFileSync(join(root, s.file), "utf8").replace("</body>", `<script>${MEASURE}</script>\n</body>`));
+  const html = readFileSync(join(root, s.file), "utf8").replace("</body>", `<script>${MEASURE}</script>\n</body>`);
   let printed = null;
-  try { printed = results(await dump(file)); }
+  try { printed = results(await loadPage(`_print-${s.name}.html`, html)); }
   catch (e) { printed = { error: e.message }; }
-  finally { try { unlinkSync(join(root, file)); } catch {} }
 
   check(`sample ${s.name}: print fits the page (${printed && printed.width ? `${printed.width}px wide, ${printed.rows} rows` : "no measurement"})`,
     !!printed && printed.count === 0,

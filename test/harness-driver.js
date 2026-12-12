@@ -19,6 +19,12 @@
     if (tab) tab.click();
     return !!tab;
   };
+  // Switch to one of the nav pages and say whether it came up.
+  const openPage = async (page, id) => {
+    document.querySelector(`.page-nav .chip[data-page="${page}"]`).click();
+    await wait(600);
+    return !$(id).classList.contains("hidden");
+  };
 
   window.addEventListener("error", (e) => errors.push(String(e.message)));
   window.addEventListener("unhandledrejection", (e) => errors.push("promise: " + String(e.reason && String(e.reason.message || e.reason))));
@@ -38,8 +44,8 @@
     log: ["scan ok"],
   });
 
-  const ctx = { $, text, wait, check, errors, openCard, clickTab, inventory };
-  const PAGES = ["fleet", "drawer", "export", "import", "pdf", "alerts", "usb", "relock", "signout"];
+  const ctx = { $, text, wait, check, errors, openCard, clickTab, openPage, inventory };
+  const PAGES = ["fleet", "drawer", "export", "import", "pdf", "alerts", "usb", "licences", "checkup", "scan", "emails", "relock", "signout", "errors"];
 
   async function run() {
     await wait(2500); // app.js: getSession -> showApp -> refresh

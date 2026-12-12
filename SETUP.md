@@ -92,8 +92,14 @@ from deps.
 
 `npm run check:browser` loads the real `index.html` in headless Chrome with fake Supabase rows
 (`test/harness-mock.js`), then drives it (`test/harness-driver.js`, which runs the checks in the
-order below) and runs **98 checks**. The checks live in `test/harness/*-checks.js`, one file per
-page: `fleet`, `drawer`, `export`, `import`, `pdf`, `alerts`, `usb`, `relock`, `signout`.
+order below). The backup page gets the same treatment: `backup.html` with `test/backup-harness-mock.js`
+and `test/backup-harness-driver.js`, which keeps every RPC call in `window.__rpc` so a check can
+prove what the page sent. Together they run **124 checks**. The dashboard checks live in
+`test/harness/*-checks.js`, one file per page: `fleet`, `drawer`, `export`, `import`, `pdf`,
+`alerts`, `usb`, `licences`, `checkup`, `scan`, `emails`, `relock`, `signout`, `errors` (and `backup`
+for the backup page). `licences`, `checkup`, `scan` and `emails` only check the work: counts worked
+out from the inventories, the licence confirm, the saved check-up settings, `request_scan`, and the
+addresses grouped by domain.
 It also opens the three print samples in `test/print-*-sample.html` and checks that their modules
 load and a report page with rows appears, so a broken `import` path fails here too, not only in lint.
 Those samples are then loaded once more with a small script that switches the `@media print` rules
@@ -112,9 +118,13 @@ column header repeats, and every `tr` must keep `break-inside: avoid`.
   of the same buttons (no write, no badge change)
 - USB page: sections, allow-list, block history, revoke, and the cancel path of revoke
 - "ล็อคอีกครั้ง" and sign-out: both must drop the decrypted drawer history
+- backup page: only the paths that write — the confirm dialog (cancelled = nothing sent,
+  confirmed = one batch with the right id), a weekly schedule with no weekday (refused), the
+  schedule time in minutes, cancelling a running job, and the enroll code. Display is not checked.
 
 Headless Chrome auto-dismisses `confirm()`, which the app reads as "cancel", so the mock answers it
-and can be switched to "no" per check (`window.__confirmAnswer`). It also counts writes
+and can be switched to "no" per check (`window.__confirmAnswer`). It can also fail a load (`window.__failRead`) or answer with no rows
+(`window.__empty`), which the `errors` checks use. It also counts writes
 (`window.__writes`), keeps the last payload (`window.__lastWrite`), records what a download button
 tried to save (`window.__downloads`) instead of letting Chrome wait for a file, and answers
 `fetch()` so the import upload never reaches the network (`window.__uploads`).

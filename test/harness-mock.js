@@ -42,6 +42,9 @@
   // and keeps the last payload, so a test can see what was actually sent.
   window.__writes = 0;
   window.__lastWrite = null;
+  // Every rpc() call, and the last auth.updateUser() payload (the check-up settings).
+  window.__rpcs = [];
+  window.__userUpdate = null;
   function query(table) {
     const write = (op) => (payload) => { window.__writes++; window.__lastWrite = { table, op, payload }; return q; };
     const eqs = []; // eq() narrows the rows, so a lookup for a missing serial finds nothing
@@ -50,7 +53,9 @@
       order: () => q, limit: () => q,
       eq: (key, value) => { eqs.push([key, value]); return q; },
       update: write("update"), insert: write("insert"), upsert: write("upsert"), delete: write("delete"),
-      then: (resolve) => resolve({ data: rowsFor(table).filter((r) => eqs.every(([k, v]) => String(r[k]) === String(v))), error: null }),
+      // Set by the error checks (test/harness/errors-checks.js): a failed load, or a project with no rows.
+      then: (resolve) => window.__failRead ? resolve({ data: null, error: { message: "network down" } })
+        : resolve({ data: window.__empty ? [] : rowsFor(table).filter((r) => eqs.every(([k, v]) => String(r[k]) === String(v))), error: null }),
     };
     return q;
   }
@@ -65,7 +70,7 @@
   window.supabase = {
     createClient: () => ({
       from: query,
-      rpc: async () => ({ data: { ok: true, created: 1, skipped: [] }, error: null }),
+      rpc: async (fn, args) => { window.__rpcs.push({ fn, args }); return { data: { ok: true, created: 1, skipped: [] }, error: null }; },
       channel: () => channel,
       removeChannel: () => {},
       realtime: { setAuth: async () => {} },
@@ -74,7 +79,7 @@
         getUser: async () => ({ data: { user: { id: "u1", user_metadata: { checkup: { cycleDays: 90, aheadDays: 30, groupDays: 7, startTime: "09:00", endTime: "16:30", slotMin: 30 } } } }, error: null }),
         signInWithPassword: async () => ({ data: {}, error: null }),
         signOut: async () => ({ error: null }),
-        updateUser: async () => ({ data: {}, error: null }),
+        updateUser: async (payload) => { window.__userUpdate = payload; return { data: {}, error: null }; },
         mfa: { getAuthenticatorAssuranceLevel: async () => ({ data: { currentLevel: "aal2", nextLevel: "aal2" } }), listFactors: async () => ({ data: { totp: [] } }) },
       },
     }),

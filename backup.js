@@ -589,6 +589,7 @@ function renderMachinePicker(filterText) {
   sel.replaceChildren();
   for (const m of list) sel.append(el("option", { value: m.machine_id }, m.optionText));
   if (!list.length) sel.append(el("option", { value: "", disabled: true }, "— ไม่พบเครื่อง —"));
+  else if (!sel.value) sel.selectedIndex = 0; // a list taller than one row starts with nothing picked
 }
 
 function setEnrollManualMode(manual) {
