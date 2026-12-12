@@ -564,14 +564,16 @@ $("schPresetDelete").addEventListener("click", () => guarded(async () => {
 // owned by that project). The admin picks one instead of typing a name, so the CompanyBackup
 // PC ends up named after its owner, not a hostname nobody will remember at install time.
 async function loadMachines() {
-  const [usb, pc, info] = await Promise.all([
+  // Named pcRes, not pc: `pc` is reserved for a pc_status row everywhere else in this file, and
+  // test-pc-columns.mjs scans `pc.<field>` reads to keep PC_COLUMNS complete.
+  const [usb, pcRes, info] = await Promise.all([
     client.from("usbguard_machines").select("machine_id,hostname"),
     client.from("computers").select("machine_id,hostname"),
     client.from("machine_info").select("machine_id,owner_name"),
   ]);
   const ownerOf = new Map((info.data || []).map((r) => [r.machine_id, (r.owner_name || "").trim()]));
   const byId = new Map();
-  for (const r of [...(usb.data || []), ...(pc.data || [])]) {
+  for (const r of [...(usb.data || []), ...(pcRes.data || [])]) {
     if (!byId.has(r.machine_id)) byId.set(r.machine_id, r.hostname);
   }
   S.machines = [...byId.entries()].map(([machine_id, hostname]) => {
