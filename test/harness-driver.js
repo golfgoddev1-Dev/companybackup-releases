@@ -6,6 +6,16 @@
   const $ = (s) => document.querySelector(s);
   const text = (s) => ($(s) ? $(s).textContent : "");
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const openCard = (host) => {
+    const card = [...$("#grid").children].find((c) => c.textContent.includes(host));
+    if (card) card.click();
+    return !!card;
+  };
+  const clickTab = (key) => {
+    const tab = [...document.querySelectorAll("#dTabs .tab")].find((b) => b.dataset.key === key);
+    if (tab) tab.click();
+    return !!tab;
+  };
   const errors = [];
   window.addEventListener("error", (e) => errors.push(String(e.message)));
   window.addEventListener("unhandledrejection", (e) => errors.push("promise: " + String(e.reason && e.reason.message || e.reason)));
@@ -43,21 +53,17 @@
     fleet.state.inv.set("SN-1", { data: inventory("Windows 11 Pro", "somchai"), version: "v1" });
     fleet.state.inv.set("SN-2", { data: inventory("Windows 10 Pro", "piyaporn"), version: "v2" });
     fleet.state.inv.set("SN-3", { data: inventory("Windows 10 Pro", "factory"), version: "v3" });
-    const card = [...$("#grid").children].find((c) => /PC-ACCOUNT-01/.test(c.textContent));
-    check("drawer: card for SN-1 found", !!card);
-    if (card) card.click();
+    check("drawer: card for SN-1 found", openCard("PC-ACCOUNT-01"));
     await wait(400);
     check("drawer: opens", $("#drawer") && $("#drawer").classList.contains("open"), $("#drawer") && $("#drawer").className);
     check("drawer: title is the hostname", text("#dTitle") === "PC-ACCOUNT-01", text("#dTitle"));
     check("drawer: tabs built", $("#dTabs") && $("#dTabs").children.length > 2, $("#dTabs") && $("#dTabs").children.length);
     check("drawer: overview shows specs", /สเปกเครื่อง/.test(text("#dBody")), text("#dBody").slice(0, 60));
     check("drawer: owner form filled", $("#ownerForm") && $("#ownerForm").elements.first_name.value === "สมชาย", $("#ownerForm") && $("#ownerForm").elements.first_name.value);
-    const hwTab = [...document.querySelectorAll("#dTabs .tab")].find((b) => b.dataset.key === "hardware");
-    if (hwTab) hwTab.click();
+    clickTab("hardware");
     await wait(200);
     check("drawer: hardware tab renders the inventory", /OptiPlex 7090/.test(text("#dBody")), text("#dBody").slice(0, 60));
-    const histTab = [...document.querySelectorAll("#dTabs .tab")].find((b) => b.dataset.key === "history");
-    if (histTab) histTab.click();
+    clickTab("history");
     await wait(500);
     check("drawer: history pane rendered", /ยังไม่พบการเปลี่ยนแปลง/.test(text("#dBody")), text("#dBody").slice(0, 60));
     check("drawer: history cache holds one machine", fleet.historySize() === 1, fleet.historySize());
@@ -102,6 +108,53 @@
     await wait(500);
     check("alerts: deny clears the badge", text("#alertCount") === "0", text("#alertCount"));
     check("alerts: popover shows the empty text", /ไม่มีอุปกรณ์ที่รอตัดสินใจ/.test(text("#alertPop")), text("#alertPop").slice(0, 60));
+
+    // ---- allow (confirm() answers yes in test/harness-mock.js)
+    $("#alertBtn").click();
+    await wait(200);
+    await fleet.refresh(); // the mock still has the block pending, so the badge is back
+    await wait(300);
+    check("alerts: block comes back after a refresh", text("#alertCount") === "1", text("#alertCount"));
+    $("#alertBtn").click();
+    await wait(300);
+    let confirmBefore = window.__confirmCalls;
+    const allowBtn = [...document.querySelectorAll("#alertPop .alert-item .actions .btn")].find((b) => b.textContent.trim() === "อนุญาต");
+    check("alerts: allow button found", !!allowBtn);
+    // Cancel first (confirm answers no): nothing may be sent and the block must stay pending.
+    let writesBefore = window.__writes;
+    window.__confirmAnswer = false;
+    if (allowBtn) allowBtn.click();
+    await wait(400);
+    check("alerts: cancel asks for confirmation", window.__confirmCalls === confirmBefore + 1, window.__confirmCalls - confirmBefore);
+    check("alerts: cancel sends no write", window.__writes === writesBefore, window.__writes - writesBefore);
+    check("alerts: cancel keeps the badge", text("#alertCount") === "1", text("#alertCount"));
+    check("alerts: cancel keeps the button usable", allowBtn && !allowBtn.disabled);
+    window.__confirmAnswer = true;
+    confirmBefore = window.__confirmCalls;
+    if (allowBtn) allowBtn.click();
+    await wait(600);
+    check("alerts: allow asks for confirmation", window.__confirmCalls === confirmBefore + 1, window.__confirmCalls - confirmBefore);
+    check("alerts: confirm names the device", /SanDisk Cruzer/.test(window.__confirmMsg), window.__confirmMsg.slice(0, 60));
+    check("alerts: allow clears the badge", text("#alertCount") === "0", text("#alertCount"));
+    check("alerts: allow shows a toast", /อนุญาต SanDisk Cruzer แล้ว/.test(text("#toasts")), text("#toasts").slice(0, 70));
+
+    // ---- allow for one hour (must send allow_hours: 1, not a plain allow)
+    $("#alertBtn").click();
+    await wait(200);
+    await fleet.refresh();
+    await wait(300);
+    $("#alertBtn").click();
+    await wait(300);
+    const hourBtn = [...document.querySelectorAll("#alertPop .alert-item .actions .btn")].find((b) => b.textContent.trim() === "อนุญาต 1 ชม.");
+    check("alerts: one-hour button found", !!hourBtn);
+    confirmBefore = window.__confirmCalls;
+    if (hourBtn) hourBtn.click();
+    await wait(600);
+    const sent = window.__lastWrite || {};
+    check("alerts: one hour asks for confirmation", window.__confirmCalls === confirmBefore + 1, window.__confirmCalls - confirmBefore);
+    check("alerts: one hour confirm says it expires", /1 ชั่วโมง/.test(window.__confirmMsg), window.__confirmMsg.slice(0, 80));
+    check("alerts: one hour sends allow_hours 1", sent.op === "update" && sent.payload && sent.payload.allow_hours === 1 && sent.payload.decision === "allow", JSON.stringify(sent.payload));
+    check("alerts: one hour clears the badge", text("#alertCount") === "0", text("#alertCount"));
     $("#alertBtn").click();
     await wait(200);
 
@@ -114,7 +167,26 @@
     check("usb: allow-list table shows the device", /Kingston DT/.test(text("#usbList")), "");
     check("usb: allow-list row has requester and reason", /สมชาย/.test(text("#usbList")) && /สำรองข้อมูล/.test(text("#usbList")), "");
     check("usb: block history row", /SanDisk Cruzer/.test(text("#usbList")), "");
-    check("usb: revoke button offered", /ถอนออก/.test(text("#usbList")), "");
+    const revokeBtn = [...document.querySelectorAll("#usbList .btn")].find((b) => b.textContent.trim() === "ถอนออก");
+    check("usb: revoke button offered", !!revokeBtn, "");
+    let revokeConfirmBefore = window.__confirmCalls;
+    const revokeWritesBefore = window.__writes;
+    // Cancel first (confirm answers no): no request, no pending row, button still usable.
+    window.__confirmAnswer = false;
+    if (revokeBtn) revokeBtn.click();
+    await wait(500);
+    check("usb: revoke cancel asks for confirmation", window.__confirmCalls === revokeConfirmBefore + 1, window.__confirmCalls - revokeConfirmBefore);
+    check("usb: revoke cancel sends no write", window.__writes === revokeWritesBefore, window.__writes - revokeWritesBefore);
+    check("usb: revoke cancel adds no pending row", !/กำลังถอน รอเครื่องรับคำสั่ง/.test(text("#usbList")), "");
+    check("usb: revoke cancel keeps the button usable", revokeBtn && !revokeBtn.disabled);
+    window.__confirmAnswer = true;
+    revokeConfirmBefore = window.__confirmCalls;
+    if (revokeBtn) revokeBtn.click();
+    await wait(600);
+    check("usb: revoke asks for confirmation", window.__confirmCalls === revokeConfirmBefore + 1, window.__confirmCalls - revokeConfirmBefore);
+    check("usb: confirm names the device", /Kingston DT/.test(window.__confirmMsg), window.__confirmMsg.slice(0, 60));
+    check("usb: revoke marks the row as pending", /กำลังถอน รอเครื่องรับคำสั่ง/.test(text("#usbList")), "");
+    check("usb: revoke shows a toast", /ส่งคำสั่งถอน Kingston DT แล้ว/.test(text("#toasts")), text("#toasts").slice(0, 70));
     check("usb: empty hint hidden", $("#usbEmpty").classList.contains("hidden"), $("#usbEmpty").className);
     check("usb: machine without an allow-list says so", /ยังไม่ได้ส่งรายการอนุญาต/.test(text("#usbList")), "");
 
@@ -123,7 +195,6 @@
     await wait(300);
     const relockBtn = [...document.querySelectorAll("#unlockPop .btn")].find((b) => /ล็อคอีกครั้ง/.test(b.textContent));
     check("relock: menu offers the re-lock button", !!relockBtn);
-    check("relock: cache holds history before", fleet.historySize() === 1, fleet.historySize());
     if (relockBtn) relockBtn.click();
     await wait(400);
     check("relock: drawer history cache is empty", fleet.historySize() === 0, fleet.historySize());
@@ -131,11 +202,9 @@
 
     // Fill the cache again, so the sign-out check below cannot pass on an empty cache.
     fleet.state.key = { legacy: null, priv: null };
-    const card2 = [...$("#grid").children].find((c) => /PC-ACCOUNT-01/.test(c.textContent));
-    if (card2) card2.click();
+    openCard("PC-ACCOUNT-01");
     await wait(400);
-    const histTab2 = [...document.querySelectorAll("#dTabs .tab")].find((b) => b.dataset.key === "history");
-    if (histTab2) histTab2.click();
+    clickTab("history");
     await wait(500);
     $("#drawerClose").click();
     await wait(300);

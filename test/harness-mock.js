@@ -38,10 +38,16 @@
     machine_info_history: [],
   }[table] || []);
 
+  // Counts the writes, so a test can prove that cancelling a confirm() sends nothing to the server,
+  // and keeps the last payload, so a test can see what was actually sent.
+  window.__writes = 0;
+  window.__lastWrite = null;
   function query(table) {
+    const write = (op) => (payload) => { window.__writes++; window.__lastWrite = { table, op, payload }; return q; };
     const q = {
       select: () => q, in: () => q, is: () => q, gte: () => q, eq: () => q, neq: () => q,
-      order: () => q, limit: () => q, update: () => q, insert: () => q, upsert: () => q, delete: () => q,
+      order: () => q, limit: () => q,
+      update: write("update"), insert: write("insert"), upsert: write("upsert"), delete: write("delete"),
       then: (resolve) => resolve({ data: rowsFor(table), error: null }),
     };
     return q;
@@ -75,4 +81,12 @@
   // window.print() would block headless Chrome; count the calls instead.
   window.__printCalls = 0;
   window.print = () => { window.__printCalls++; };
+
+  // Headless Chrome dismisses confirm() dialogs, which the app treats as "cancel". Answer yes and
+  // count the calls, so the allow / revoke buttons can be driven; set __confirmAnswer = false to
+  // drive the cancel path.
+  window.__confirmCalls = 0;
+  window.__confirmMsg = "";
+  window.__confirmAnswer = true;
+  window.confirm = (msg) => { window.__confirmCalls++; window.__confirmMsg = String(msg); return window.__confirmAnswer; };
 })();
