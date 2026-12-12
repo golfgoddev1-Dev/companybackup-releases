@@ -158,6 +158,7 @@ xlsx.js the same way.**
 ## Tests
 - Dashboard: `npm test` (runs every `test/test-*.mjs`, no install needed; `npm run lint` checks
   two groups: **every file** (`test/` included) for syntax and broken relative imports, static or
-  dynamic; **shipped files only** for `select("*")`, leftover `console.log` and remote imports)
+  dynamic, and every `<script type="module">` block in `.html` files (inline imports and `src=`);
+  **shipped files only** for `select("*")`, leftover `console.log` and remote imports)
 - UsbGuard: `dotnet test src/UsbGuard.sln -c Release`
 - ITAssetChecker: `--selftest` above
