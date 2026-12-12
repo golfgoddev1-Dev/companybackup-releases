@@ -71,9 +71,19 @@ only, so a page reload needs Unlock again.
 
 Files (no build step; the browser loads them as they are):
 - `index.html` — layout + Content-Security-Policy
-- `app.js` — fleet console: state, poll, filters, drawer, unlock, export/import
+- `app.js` — entry point: state, poll, unlock, USB page, alerts, routing, event wiring
+- `pages/fleet.js` — KPI cards, filter chips, machine grid/table, hero gauge
+- `pages/checkup.js` — check-up settings, schedule and visit list
+- `pages/emails.js` — email report by domain
+- `pages/licenses.js` — licence / Windows support report
+- `pages/scan.js` — remote scan page and its request functions
+- `drawer.js` — machine drawer (3D header, owner form, tabs, history)
+- `export-import.js` — Excel export and the old-machine import dialog
 - `print-pages.js` — the three PDF reports (check-up, emails, licences)
 - `icons.js` — the inline icon map used by `app.js`
+
+Each page module exports `create…Page(deps)`; `app.js` passes the shared helpers and live state in,
+so the page code has no imports of its own. `test/test-page-deps.mjs` fails if the two lists drift.
 - `config.js` — Supabase URL/key, passphrase KDF constants, idle timeout (one copy for both pages)
 - page logic in small modules: `checkup.js`, `emails.js`, `health.js`, `history.js`, `licenses.js`,
   `scan.js`, `report.js` (print building blocks), `xlsx.js` (Excel write/read), `import.js`, `crypto-v2.js`

@@ -7,9 +7,16 @@ import { groupEmails, groupStats, ownerName } from "./emails.js";
 import { healthIssues, healthSeverity, securityChecklist } from "./health.js";
 import { licenseIssues, appsToVerify } from "./licenses.js";
 import { buildTimeline, ownerTimeline } from "./history.js";
-import { scanState, agentState, SCAN_GIVE_UP_MS, AGENT_OFFLINE_MS } from "./scan.js";
+import { SCAN_GIVE_UP_MS, AGENT_OFFLINE_MS } from "./scan.js";
 import { h, printHead, printStats, printNote, printSection, printMachineList } from "./report.js";
 import { createPrintPages } from "./print-pages.js";
+import { createFleetPage } from "./pages/fleet.js";
+import { createCheckupPage } from "./pages/checkup.js";
+import { createEmailsPage } from "./pages/emails.js";
+import { createLicensesPage } from "./pages/licenses.js";
+import { createScanPage } from "./pages/scan.js";
+import { createDrawer } from "./drawer.js";
+import { createExportImport } from "./export-import.js";
 import { icon as makeIcon } from "./icons.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, PBKDF2_SALT, PBKDF2_ITERATIONS } from "./config.js";
 const OFFLINE_AFTER_SEC = 90; // UsbGuard heartbeat is every 30s; three missed beats = offline
@@ -253,7 +260,7 @@ async function unlock({ passphrase = "", keyFile = null, keyPass = "" }) {
   }
   state.key = key;
   state.inv.clear();
-  histCache.clear();
+  drawerPage.clearHistory();
   updateLockChip();
   toast("กำลังถอดรหัสข้อมูลเครื่อง…");
   await decryptChanged();
@@ -264,7 +271,7 @@ async function unlock({ passphrase = "", keyFile = null, keyPass = "" }) {
 function relock() {
   state.key = null;
   state.inv.clear();
-  histCache.clear();
+  drawerPage.clearHistory();
   updateLockChip();
   rerender();
   toast("ล็อคข้อมูลเครื่องแล้ว");
@@ -321,159 +328,6 @@ function tone(v) {
   if (v === true || /^(on|enabled|true|yes|protected|protection on|1)$/.test(s) || s.includes("เปิด")) return "ok";
   if (v === false || /^(off|disabled|false|no|unprotected|protection off|0)$/.test(s) || s.includes("ปิด")) return "bad";
   return "";
-}
-
-// ---- KPIs, chips, grid, hero ---------------------------------------------------------------
-const KPI_DEFS = [
-  { key: "all", label: "เครื่องทั้งหมด", color: C.accent, value: list => list.length },
-  { key: "locked", label: "ล็อค USB อยู่", color: C.ok, value: list => list.filter(m => usbStatus(m).key === "locked").length },
-  { key: "offline", label: "ออฟไลน์ (ล็อคไว้)", color: C.bad, value: list => list.filter(m => usbStatus(m).key === "offline").length },
-  { key: "unlocked", label: "ไม่ได้ล็อค USB", color: C.warn, value: list => list.filter(m => usbStatus(m).key === "unlocked").length },
-  { key: "none", label: "ยังไม่ลงโปรแกรมล็อค", color: C.idle, value: list => list.filter(m => !m.usb).length },
-  { key: "blocked", label: "อุปกรณ์ที่ถูกบล็อกตอนนี้", color: "#a371f7", value: list => list.reduce((s, m) => s + (m.usb?.blocked_count || 0), 0) },
-  { key: "health", label: "ต้องดูแลเครื่อง", color: C.bad, value: list => list.filter(m => !!healthSeverity(m.inv?.data)).length },
-];
-function renderKpis(list) {
-  const box = $("#kpis");
-  if (!box.children.length) {
-    for (const d of KPI_DEFS) {
-      const card = h("button", { class: "kpi glass", type: "button", dataset: { key: d.key }, style: { "--kpi-color": d.color },
-        on: { click: () => setFilter(state.filter === d.key ? "all" : d.key) } },
-        h("div", { class: "label" }, h("i"), d.label), h("div", { class: "value" }, "0"), h("div", { class: "bar", style: { width: "0%" } }));
-      box.append(card);
-    }
-  }
-  for (const d of KPI_DEFS) {
-    const card = box.querySelector(`[data-key="${d.key}"]`);
-    const v = d.value(list);
-    countUp(card.querySelector(".value"), v);
-    const pct = d.key === "blocked" ? Math.min(100, v * 10) : list.length ? (v / list.length) * 100 : 0;
-    card.querySelector(".bar").style.width = pct + "%";
-    card.classList.toggle("active", state.filter === d.key && d.key !== "all");
-  }
-}
-
-function renderChips(list) {
-  const box = $("#chips");
-  box.replaceChildren(...FILTERS.map(f => h("button", {
-    class: "chip" + (state.filter === f.key ? " active" : ""), type: "button", "aria-pressed": String(state.filter === f.key),
-    on: { click: () => setFilter(f.key) },
-  }, f.label, h("span", { class: "count" }, list.filter(f.test).length))));
-}
-
-function setFilter(key) { state.filter = key; rerender(); }
-
-// Cards are built once per machine and reused until that machine's data changes, so typing
-// in search or switching filters only re-orders existing nodes.
-const cardCache = new Map(); // id -> { sig, el, text }
-function cardEntry(m) {
-  const sig = JSON.stringify([m.hostname, usbStatus(m).key, m.usb?.blocked_count, m.info?.owner_name, !!m.pc,
-    specLine(m), m.inv?.data?.risks?.length ?? null, healthIssues(m.inv?.data), m.usb?.agent_version, m.usb?.other_seen]);
-  let entry = cardCache.get(m.id);
-  if (!entry || entry.sig !== sig) {
-    entry = { sig, el: machineCard(m), text: searchText(m) };
-    cardCache.set(m.id, entry);
-  }
-  return entry;
-}
-
-function visibleMachines(list) {
-  const q = state.query.trim().toLowerCase();
-  const f = FILTERS.find(x => x.key === state.filter) ?? FILTERS[0];
-  return list.filter(f.test).filter(m => !q || cardEntry(m).text.includes(q)).sort(SORTS[state.sort]);
-}
-
-function machineCard(m) {
-  const st = usbStatus(m);
-  const spec = specLine(m);
-  const card = h("article", {
-    class: "card glass", tabindex: "0", role: "button", "aria-label": `เปิดรายละเอียด ${m.hostname}`,
-    style: { "--status-color": st.color },
-    on: {
-      click: () => openDrawer(m.id),
-      keydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openDrawer(m.id); } },
-      animationend: e => e.currentTarget.classList.remove("enter"), // lets the hover tilt take over
-    },
-  },
-    h("div", { class: "card-head" }, h("span", { class: "dot " + st.dot, title: st.label }), h("h3", { title: m.hostname }, m.hostname)),
-    ownerLine(m),
-    serialLine(m.id),
-    spec ? h("div", { class: "specs", title: spec }, spec) : null,
-    h("div", { class: "badges" },
-      liveOnlineBadge(m.id),
-      badge(st.short, st.tone),
-      m.usb?.blocked_count > 0 ? badge(`บล็อกอยู่ ${m.usb.blocked_count} อุปกรณ์`, "bad") : null,
-      duplicateBadge(m), outdatedBadge(m),
-      m.pc ? badge("มีข้อมูลเครื่อง", "info") : badge("ยังไม่มีข้อมูลเครื่อง"),
-      m.inv?.data?.risks?.length ? badge(`ความเสี่ยง ${m.inv.data.risks.length}`, "warn") : null,
-      healthBadge(m)),
-    h("div", { class: "card-foot" },
-      h("span", null, "USB: ", m.usb ? liveTime(m.id, "usb") : "—"),
-      h("span", null, "สแกน: ", m.pc ? liveTime(m.id, "pc") : "—")));
-  return card;
-}
-
-let viewMode = "card";
-try { viewMode = localStorage.getItem("fc.view") === "table" ? "table" : "card"; } catch { /* storage blocked: keep the default */ }
-function setView(mode) {
-  viewMode = mode;
-  try { localStorage.setItem("fc.view", mode); } catch { /* preference just isn't remembered */ }
-  rerender();
-}
-function syncViewButtons() {
-  for (const [id, mode] of [["#viewCardBtn", "card"], ["#viewTableBtn", "table"]]) {
-    $(id).classList.toggle("active", viewMode === mode);
-    $(id).setAttribute("aria-pressed", String(viewMode === mode));
-  }
-}
-function renderMachinesTable(shown) {
-  const head = ["สถานะ", "ชื่อเครื่อง", "เจ้าของ", "แผนก", "สเปก", "สุขภาพเครื่อง", "ถูกบล็อก", "ส่งข้อมูลล่าสุด"];
-  const rows = shown.map(m => {
-    const st = usbStatus(m), act = lastActivity(m);
-    const open = () => openDrawer(m.id);
-    return h("tr", { tabindex: "0", on: { click: open, keydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); } } } },
-      h("td", null, h("span", { style: { display: "inline-flex", gap: "8px", alignItems: "center", whiteSpace: "nowrap" } }, h("span", { class: "dot " + st.dot }), badge(st.short, st.tone), liveOnlineBadge(m.id))),
-      h("td", { class: "mname" }, m.hostname),
-      h("td", null, m.info?.owner_name || "—"),
-      h("td", null, m.info?.department || "—"),
-      h("td", null, specLine(m) || "—"),
-      h("td", null, m.inv?.data ? (healthBadge(m) || badge("ปกติ", "ok")) : "—"),
-      h("td", { class: "num" }, m.usb?.blocked_count > 0 ? badge(String(m.usb.blocked_count), "bad") : "0"),
-      h("td", null, act ? relTime(act) : "—"));
-  });
-  $("#machinesTable").replaceChildren(h("thead", null, h("tr", null, ...head.map(t => h("th", null, t)))), h("tbody", null, ...rows));
-}
-
-function renderGrid(list, animate) {
-  const ids = new Set(list.map(m => m.id));
-  for (const id of cardCache.keys()) if (!ids.has(id)) cardCache.delete(id);
-  const shown = visibleMachines(list);
-  syncViewButtons();
-  $("#grid").classList.toggle("hidden", viewMode === "table");
-  $("#machinesTableWrap").classList.toggle("hidden", viewMode !== "table");
-  if (viewMode === "table") renderMachinesTable(shown);
-  else {
-    const els = shown.map(m => cardEntry(m).el);
-    if (animate) els.forEach((el, i) => { el.classList.add("enter"); el.style.animationDelay = Math.min(i * 45, 700) + "ms"; });
-    $("#grid").replaceChildren(...els);
-  }
-  const empty = $("#gridEmpty");
-  empty.classList.toggle("hidden", shown.length > 0);
-  empty.textContent = list.length ? "ไม่พบเครื่องที่ตรงกับการค้นหาหรือตัวกรอง" : "ยังไม่มีเครื่องรายงานเข้ามา — ติดตั้ง UsbGuard หรือส่งข้อมูลจาก ITAssetChecker";
-  updateRelTimes();
-}
-
-let heroScene = null;
-let scanScene = null;
-function renderHero(list) {
-  const withUsb = list.filter(m => m.usb);
-  const locked = withUsb.filter(m => usbStatus(m).key === "locked").length;
-  const pct = withUsb.length ? Math.round((locked / withUsb.length) * 100) : 0;
-  const color = !withUsb.length ? C.accent : pct >= 90 ? C.ok : pct >= 60 ? C.warn : C.bad;
-  heroScene?.setScreen({ mode: "gauge", percent: pct, label: "ล็อค USB และออนไลน์", sub: `${locked} จาก ${withUsb.length} เครื่องที่มีโปรแกรมล็อค`, color });
-  const owners = list.filter(m => m.info?.owner_name).length;
-  $("#heroSub").textContent = `${list.length} เครื่อง · ระบุเจ้าของแล้ว ${owners} · มีข้อมูลเครื่อง ${state.pcs.length}` +
-    (state.key ? " · ปลดล็อคข้อมูลแล้ว" : " · ข้อมูลเครื่องยังล็อคอยู่");
 }
 
 function rerender(animate = false) {
@@ -606,69 +460,6 @@ async function fetchRevokes() {
   const { data, error } = await client.from("usbguard_revocations").select("id,machine_id,device_id,device_name,applied_at")
     .is("applied_at", null).limit(500);
   if (!error) state.revokes = data;
-}
-
-// ---- remote scan: the PC's hidden ITAssetChecker --poll task picks requests up within a minute ----
-async function fetchScans() {
-  const { data, error } = await client.from("scan_requests").select("machine_id,requested_at,claimed_at");
-  state.scansReady = !error; // schema.sql not re-run yet: the button stays disabled
-  state.scans = new Map((data || []).map(r => [r.machine_id, r]));
-}
-const scanOf = m => scanState(state.scans.get(m.id), m.pc?.updated_at);
-
-async function fetchAgents() {
-  const { data, error } = await client.from("scan_agents").select("machine_id,last_seen");
-  if (!error) state.agents = new Map(data.map(r => [r.machine_id, r.last_seen]));
-}
-const agentOf = m => agentState(state.agents.get(m.id));
-
-// Toast once when a scan this page was waiting on has landed.
-function notifyScans(list) {
-  for (const m of list) {
-    const s = scanOf(m);
-    if (s === "waiting" || s === "scanning") state.scanBusy.add(m.id);
-    else if (state.scanBusy.delete(m.id))
-      toast(s === "idle" ? `${m.hostname}: สแกนเสร็จ ข้อมูลล่าสุดขึ้นเว็บแล้ว` : `${m.hostname}: สแกนไม่สำเร็จ ลองกดสแกนใหม่`, s === "idle" ? "ok" : "bad");
-  }
-}
-
-const SCAN_BUTTON = {
-  idle: ["สแกนตอนนี้", false],
-  waiting: ["รอเครื่องรับคำสั่ง… (กดเพื่อส่งใหม่)", false], // PC may be off for days: keep re-sendable
-  scanning: ["กำลังสแกน…", true],
-  failed: ["สแกนไม่สำเร็จ · ลองใหม่", false],
-};
-const SCAN_HINT = "สั่งให้เครื่องสแกนแล้วส่งข้อมูลล่าสุดขึ้นเว็บแบบเงียบๆ (ไม่มีหน้าต่างเด้ง)\nเครื่องต้องเปิดอยู่และเปิด \"สแกนจากเว็บ\" ใน ITAssetChecker ไว้แล้ว — ดูสถานะออนไลน์/ออฟไลน์ก่อนกด\nหมายเหตุ: สแกนจากเว็บไม่เห็นบัญชีอีเมล ต้องให้คนที่เครื่องนั้นกดสแกนเองเป็นครั้งคราว";
-const AGENT_BADGE = {
-  online: ["ออนไลน์ (สแกนจากเว็บได้)", "ok"],
-  offline: ["ไม่ออนไลน์ (ปิดอยู่หรือสลีป)", "bad"],
-  unknown: ["ยังไม่เปิดสแกนจากเว็บ", ""],
-};
-
-async function requestScan() {
-  const m = current();
-  if (!m) return;
-  const btn = $("#drawerScan");
-  btn.disabled = true;
-  const { error } = await client.rpc("request_scan", { p_machine_id: m.id });
-  if (error) { btn.disabled = false; toast("สั่งสแกนไม่สำเร็จ: " + error.message, "bad"); return; }
-  toast(`ส่งคำสั่งสแกนแล้ว รอเครื่อง ${m.hostname} รับคำสั่ง (ประมาณ 1 นาที)`, "ok");
-  await refresh();
-}
-
-// ---- สแกนเครื่อง page: request_scan on every machine whose agent is online right now ----------
-async function requestScanBulk(ids) {
-  if (!ids.length) return;
-  state.scanRun = { ids: new Set(ids), startedAt: Date.now() };
-  renderScanPage(machines());
-  const failed = [];
-  for (const id of ids) {
-    const { error } = await client.rpc("request_scan", { p_machine_id: id });
-    if (error) failed.push(id);
-  }
-  if (failed.length === ids.length) { state.scanRun = null; toast("สั่งสแกนไม่สำเร็จ: " + failed.length + " เครื่อง", "bad"); renderScanPage(machines()); return; }
-  toast(`ส่งคำสั่งสแกนแล้ว ${ids.length - failed.length} จาก ${ids.length} เครื่อง รอเครื่องรับคำสั่ง`, "ok");
-  await refresh();
 }
 
 function onRevokeChange({ eventType, new: r }) {
@@ -895,73 +686,6 @@ async function setPage(page) {
   if (page === "scan") renderScanPage(machines());
 }
 
-// ---- check-up appointments: due = last ITAssetChecker scan + cycle, printed as a PDF ----------
-// Settings are kept in the admin's Supabase account (auth user_metadata.checkup), so every browser
-// that logs in with that account sees the same values. No table or schema change needed.
-// shortcut: one shared set per login account; if several admins ever need their own, move it to a table.
-let checkupStore = {};
-const checkupSettings = () => ({ ...CHECKUP_DEFAULTS, ...checkupStore });
-async function loadCheckupSettings() {
-  const { data, error } = await client.auth.getUser(); // fresh from the server, not this browser's cached session
-  if (error) { toast("โหลดค่าตั้งนัดตรวจเช็คไม่สำเร็จ ใช้ค่าเริ่มต้นไปก่อน", "bad"); return; }
-  checkupStore = data.user?.user_metadata?.checkup || {};
-  fillCheckupForm();
-}
-let checkupSaveTimer = 0;
-let checkupNotified = false;
-function checkupSchedule(list) {
-  return buildSchedule(list.map(m => ({ id: m.id, hostname: m.hostname, owner: m.info?.owner_name || "", lastScan: m.pc?.last_seen || null })), checkupSettings());
-}
-function renderCheckup(list) {
-  const { due, visits } = checkupSchedule(list);
-  const overdue = due.filter(m => m.status === "overdue").length;
-  const count = $("#checkupCount");
-  count.textContent = due.length;
-  count.classList.toggle("count-off", !due.length);
-  count.style.background = overdue ? "rgba(239, 68, 68, 0.35)" : "";
-  if (!checkupNotified && due.length) {
-    checkupNotified = true;
-    toast(`ถึงกำหนดตรวจเช็ค ${due.length} เครื่อง` + (overdue ? ` (เลยกำหนดแล้ว ${overdue})` : "") + " · ดูที่หน้า นัดตรวจเช็ค", overdue ? "bad" : "");
-  }
-  if (state.page !== "checkup") return;
-  $("#checkupSummary").textContent = due.length
-    ? `เลยกำหนด/ยังไม่เคยสแกน ${overdue} เครื่อง · ใกล้ถึงกำหนด ${due.length - overdue} เครื่อง · ${visits.length} วันนัด`
-    : "";
-  $("#checkupEmpty").classList.toggle("hidden", visits.length > 0);
-  $("#checkupList").replaceChildren(...visits.map(v => h("section", { class: "usb-machine glass" },
-    h("div", { class: "checkup-day" },
-      h("h3", null, thaiDate(v.date)),
-      h("span", { class: "muted" }, `${v.items.length} เครื่อง · ${thaiTime(v.items[0].at)} – ${thaiTime(v.items.at(-1).at)}`),
-      h("button", { class: "btn small", type: "button", on: { click: () => printCheckup([v]) } }, "พิมพ์ / PDF วันนี้")),
-    h("div", { class: "table-wrap" }, h("table", null,
-      h("thead", null, h("tr", null, ...["เวลา", "เจ้าของเครื่อง", "ชื่อเครื่อง", "ซีเรียล", "สแกนล่าสุด", "ครบกำหนด", "สถานะ"].map(t => h("th", null, t)))),
-      h("tbody", null, ...v.items.map(m => h("tr", null,
-        h("td", null, thaiTime(m.at)),
-        h("td", null, m.owner || "ยังไม่ระบุเจ้าของ"),
-        h("td", null, m.hostname),
-        h("td", { class: "mono" }, m.id),
-        h("td", null, m.lastScan ? thaiShortDate(new Date(m.lastScan)) : "ยังไม่เคยสแกน"),
-        h("td", null, thaiShortDate(m.dueAt)),
-        h("td", null, m.status === "overdue" ? badge("เลยกำหนด", "bad") : badge("ใกล้ถึง", "warn"))))))))));
-}
-function fillCheckupForm() {
-  const s = checkupSettings(), form = $("#checkupSettings");
-  for (const [k, v] of Object.entries(s)) if (form.elements[k]) form.elements[k].value = v;
-}
-function saveCheckupForm() {
-  const form = $("#checkupSettings");
-  if (!form.checkValidity()) return; // keep the last good settings while a field is half-typed
-  const s = {};
-  for (const k of Object.keys(CHECKUP_DEFAULTS)) s[k] = form.elements[k].type === "number" ? Number(form.elements[k].value) : form.elements[k].value;
-  checkupStore = s;
-  renderCheckup(machines());
-  clearTimeout(checkupSaveTimer);
-  checkupSaveTimer = setTimeout(async () => { // one save per pause in typing
-    const { error } = await client.auth.updateUser({ data: { checkup: s } });
-    toast(error ? "บันทึกค่าตั้งนัดตรวจเช็คไม่สำเร็จ: " + error.message : "บันทึกค่าตั้งนัดตรวจเช็คแล้ว", error ? "bad" : "ok");
-  }, 800);
-}
-
 // Printed reports live in print-pages.js; the factory is built on the first click so every value it
 // reads (state, machines()) is the live one.
 let printPages = null;
@@ -973,158 +697,6 @@ const printers = () => printPages ??= createPrintPages({
 function printCheckup(visits) { return printers().printCheckup(visits); }
 function printLicenses() { return printers().printLicenses(); }
 function printEmails() { return printers().printEmails(); }
-
-// ---- email accounts by domain (from the decrypted ITAssetChecker scan) -------------------------
-function emailData(list) {
-  const scanned = list.filter(m => m.inv?.data);
-  const missing = list.filter(m => !m.inv?.data); // locked, wrong key, or never scanned
-  const groups = groupEmails(scanned.map(m => ({ id: m.id, hostname: m.hostname, info: m.info, lastScan: m.pc?.last_seen,
-    emails: (m.inv.data.emailAccounts || []).map(e => ({ email: e.email, source: e.source, windowsUser: e.windowsUser })) })));
-  const noEmail = scanned.filter(m => !groups.some(g => g.rows.some(r => r.id === m.id)));
-  return { groups, missing, noEmail };
-}
-const personCell = r => r.name ? (r.nickname ? `${r.name} (ชื่อเล่น)` : r.name) : "ยังไม่ระบุ";
-const EMAIL_HEAD = ["อีเมล", "ผู้ใช้", "แผนก", "ตำแหน่ง", "ชื่อเครื่อง", "ซีเรียล", "พบที่", "ผู้ใช้ Windows", "สแกนล่าสุด"];
-const emailCells = r => [r.email, personCell(r), r.department || "-", r.jobTitle || "-", r.hostname, r.id,
-  r.sources.join(", ") || "-", r.windowsUsers.join(", ") || "-", r.lastScan ? thaiShortDate(new Date(r.lastScan)) : "-"];
-function renderEmails(list) {
-  if (state.page !== "emails") return;
-  const { groups, missing } = emailData(list);
-  const q = state.query.trim().toLowerCase();
-  const shown = groups.map(g => ({ ...g, rows: g.rows.filter(r => !q || emailCells(r).join(" ").toLowerCase().includes(q)) })).filter(g => g.rows.length);
-  $("#emailsSummary").textContent = groups.map(g => `@${g.domain} ${groupStats(g).emails} อีเมล`).join(" · ") +
-    (missing.length ? ` · ยังไม่มีข้อมูลเครื่อง/ยังล็อค ${missing.length} เครื่อง` : "");
-  const empty = $("#emailsEmpty");
-  empty.textContent = !state.key ? "ข้อมูลเครื่องยังล็อคอยู่ กดปุ่มปลดล็อคด้านบนก่อน จึงจะเห็นอีเมล" : q ? "ไม่พบอีเมลที่ตรงกับคำค้น" : "ยังไม่พบอีเมลในข้อมูลเครื่อง";
-  empty.classList.toggle("hidden", shown.length > 0);
-  $("#emailsList").replaceChildren(...shown.map(g => {
-    const st = groupStats(g);
-    return h("section", { class: "usb-machine glass" },
-      h("div", { class: "checkup-day" }, h("h3", null, "@" + g.domain),
-        h("span", { class: "muted" }, `${st.emails} อีเมล · ${st.machines} เครื่อง · ${st.departments} แผนก`)),
-      h("div", { class: "table-wrap" }, h("table", null,
-        h("thead", null, h("tr", null, ...EMAIL_HEAD.map(t => h("th", null, t)))),
-        h("tbody", null, ...g.rows.map(r => h("tr", null, ...emailCells(r).map((c, i) => h("td", { class: i === 5 ? "mono" : "" }, c))))))));
-  }));
-}
-// ---- licences & Windows support (from the decrypted ITAssetChecker scan) ----------------------
-const LIC_STATUS = { licensed: ["มีลิขสิทธิ์", "ok"], unlicensed: ["ไม่มีลิขสิทธิ์", "bad"], unchecked: ["ยังไม่ตรวจ", "warn"] };
-async function fetchLicenses() {
-  const { data, error } = await client.from("software_licenses").select("machine_id,app_key,licensed");
-  state.swLicReady = !error;
-  state.swLic = new Map((data || []).map(r => [`${r.machine_id}|${r.app_key}`, r.licensed]));
-}
-// licensed: true / false, or null to clear back to "not checked".
-async function saveLicense(machineId, app, licensed) {
-  const q = licensed === null
-    ? client.from("software_licenses").delete().eq("machine_id", machineId).eq("app_key", app.key)
-    : client.from("software_licenses").upsert({ machine_id: machineId, app_key: app.key, app_name: app.name, licensed }, { onConflict: "machine_id,app_key" });
-  const { error } = await q;
-  if (error) { toast("บันทึกไม่สำเร็จ: " + error.message, "bad"); return; }
-  if (licensed === null) state.swLic.delete(`${machineId}|${app.key}`); else state.swLic.set(`${machineId}|${app.key}`, licensed);
-  renderLicenses(machines());
-}
-function licenseData(list) {
-  const scanned = list.filter(m => m.inv?.data);
-  const rows = scanned.map(m => ({ m, issues: licenseIssues(m.inv.data) })).filter(r => r.issues.length)
-    .sort((a, b) => b.issues.filter(i => i.sev === "bad").length - a.issues.filter(i => i.sev === "bad").length || a.m.hostname.localeCompare(b.m.hostname, "th"));
-  const apps = appsToVerify(scanned.map(m => ({ id: m.id, hostname: m.hostname, owner: m.info?.owner_name, data: m.inv.data })), state.swLic);
-  return { scanned, rows, apps };
-}
-function renderLicenses(list) {
-  if (state.page !== "licenses") return;
-  const q = state.query.trim().toLowerCase();
-  const d = licenseData(list);
-  const rows = d.rows.filter(r => !q || searchText(r.m).includes(q));
-  const apps = d.apps.filter(a => a.open.length || state.openApp === a.key)
-    .filter(a => !q || a.name.toLowerCase().includes(q) || a.machines.some(m => m.hostname.toLowerCase().includes(q)));
-  const eol = rows.filter(r => r.issues.some(i => i.key === "windows")).length;
-  $("#licensesSummary").textContent = `${rows.length} เครื่องมีปัญหา · Windows หมดซัพพอร์ต ${eol} เครื่อง · โปรแกรมที่ยังต้องตรวจลิขสิทธิ์ ${d.apps.filter(a => a.open.length).length} รายการ` +
-    (list.length > d.scanned.length ? ` · ยังไม่มีข้อมูล/ยังล็อค ${list.length - d.scanned.length} เครื่อง` : "");
-  if (!state.swLicReady) showBanner("ยังไม่ได้สร้างตาราง software_licenses (รัน supabase/schema.sql ใหม่) — ปุ่มยืนยันลิขสิทธิ์จะยังบันทึกไม่ได้", "warn");
-  const empty = $("#licensesEmpty");
-  empty.textContent = !state.key ? "ข้อมูลเครื่องยังล็อคอยู่ กดปุ่มปลดล็อคด้านบนก่อน จึงจะเห็นรายงาน" : "ไม่พบปัญหาลิขสิทธิ์หรือ Windows หมดซัพพอร์ต";
-  empty.classList.toggle("hidden", rows.length > 0 || apps.length > 0);
-  const head = (title, sub) => h("div", { class: "checkup-day" }, h("h3", null, title), h("span", { class: "muted" }, sub));
-  const tbl = (cols, body) => h("div", { class: "table-wrap" }, h("table", null, h("thead", null, h("tr", null, ...cols.map(t => h("th", null, t)))), h("tbody", null, ...body)));
-  const btn = (text, onClick, cls = "ghost") => h("button", { class: `btn ${cls} small`, type: "button", on: { click: onClick } }, text);
-  const appSection = a => {
-    const open = state.openApp === a.key;
-    const licensed = a.machines.length - a.open.length;
-    const shown = state.showLicensed ? a.machines : a.open;
-    return h("section", { class: "usb-machine glass" },
-      h("button", { class: "checkup-day", type: "button", "aria-expanded": String(open),
-        style: { width: "100%", textAlign: "left", background: "none", border: "0", color: "inherit", cursor: "pointer" },
-        on: { click: () => { state.openApp = open ? null : a.key; renderLicenses(machines()); } } },
-        h("h3", null, (open ? "▾ " : "▸ ") + a.name),
-        h("span", { class: "muted" }, `${a.publisher || "-"} · ยังต้องตรวจ ${a.open.length} จาก ${a.machines.length} เครื่อง` + (licensed ? ` · ยืนยันมีลิขสิทธิ์แล้ว ${licensed}` : ""))),
-      open ? h("div", null,
-        licensed ? h("label", { class: "muted" },
-          h("input", { type: "checkbox", checked: state.showLicensed, on: { change: e => { state.showLicensed = e.target.checked; renderLicenses(machines()); } } }),
-          ` แสดงเครื่องที่ยืนยันมีลิขสิทธิ์แล้ว (${licensed})`) : null,
-        tbl(["ชื่อเครื่อง", "เจ้าของ", "สถานะ", "ยืนยัน"], shown.map(m => h("tr", null,
-          h("td", null, btn(m.hostname, () => openDrawer(m.id))), h("td", null, m.owner || "-"),
-          h("td", null, badge(...LIC_STATUS[m.status])),
-          h("td", null, h("div", { class: "pills" },
-            m.status !== "licensed" ? btn("มีลิขสิทธิ์", () => saveLicense(m.id, a, true), "primary") : null,
-            m.status !== "unlicensed" ? btn("ไม่มีลิขสิทธิ์", () => saveLicense(m.id, a, false)) : null,
-            m.status !== "unchecked" ? btn("ล้าง", () => saveLicense(m.id, a, null)) : null)))))) : null);
-  };
-  $("#licensesList").replaceChildren(
-    ...(rows.length ? [h("section", { class: "usb-machine glass" }, head("เครื่องที่มีปัญหา", `${rows.length} เครื่อง`),
-      tbl(["ชื่อเครื่อง", "เจ้าของ", "ปัญหา"], rows.map(r => h("tr", null, h("td", null, r.m.hostname), h("td", null, r.m.info?.owner_name || "-"),
-        h("td", null, h("div", { class: "pills" }, r.issues.map(i => badge(i.label, i.sev))))))))] : []),
-    ...(apps.length ? [h("h3", null, "โปรแกรมที่ต้องตรวจลิขสิทธิ์ (กดชื่อโปรแกรมเพื่อดูเครื่องและยืนยัน)"), ...apps.map(appSection)] : []));
-}
-
-function renderScanPage(list) {
-  if (state.page !== "scan") return;
-  const online = list.filter(m => agentOf(m) === "online");
-  const sendable = online.filter(m => !["waiting", "scanning"].includes(scanOf(m)));
-  const chip = $("#scanOnlineCount");
-  chip.textContent = online.length;
-  chip.classList.toggle("count-off", !online.length);
-  $("#scanSub").textContent = state.scansReady
-    ? `ออนไลน์พร้อมสแกน ${online.length} จาก ${list.length} เครื่อง`
-    : "ยังไม่ได้สร้างตาราง scan_requests (รัน supabase/schema.sql ใหม่)";
-  $("#scanAllBtn").disabled = !state.scansReady || !sendable.length;
-
-  if (state.scanRun) {
-    const byId = new Map(list.map(m => [m.id, m]));
-    const ids = [...state.scanRun.ids];
-    const done = ids.filter(id => scanOf(byId.get(id) || {}) !== "waiting").length;
-    const timedOut = Date.now() - state.scanRun.startedAt > SCAN_GIVE_UP_MS;
-    if (done === ids.length || timedOut) {
-      state.scanRun = null;
-      toast(timedOut ? `หมดเวลารอ: ${ids.length - done} เครื่องยังไม่รับคำสั่ง` : `สแกนครบ ${ids.length} เครื่องแล้ว`, timedOut ? "bad" : "ok");
-    } else {
-      scanScene?.setScreen({ mode: "gauge", percent: Math.round((done / ids.length) * 100), label: "กำลังสแกน…",
-        sub: `${done} จาก ${ids.length} เครื่องรับคำสั่งแล้ว`, color: C.accent });
-    }
-  }
-  if (!state.scanRun) scanScene?.setScreen({ mode: "gauge", percent: 0, label: "พร้อมสั่งสแกน", sub: `${online.length} เครื่องออนไลน์`, color: C.accent });
-
-  const rows = list.slice()
-    .sort((a, b) => (agentOf(b) === "online") - (agentOf(a) === "online") || a.hostname.localeCompare(b.hostname, "th"))
-    .map(m => {
-      const [agentLabel, agentTone] = AGENT_BADGE[agentOf(m)];
-      const [scanLabel, scanBusy] = SCAN_BUTTON[scanOf(m)];
-      const canSend = agentOf(m) === "online" && !scanBusy;
-      const lastSeen = state.agents.get(m.id);
-      return h("tr", null,
-        h("td", null, h("button", { class: "btn ghost small", type: "button", on: { click: () => openDrawer(m.id) } }, m.hostname)),
-        h("td", null, m.info?.owner_name || "—"),
-        h("td", null, badge(agentLabel, agentTone)),
-        h("td", null, badge(scanLabel, scanBusy ? "warn" : "")),
-        h("td", null, lastSeen ? relTime(lastSeen) : "—"),
-        h("td", null, h("button", { class: "btn small", type: "button", disabled: !canSend || !state.scansReady,
-          on: { click: () => requestScanBulk([m.id]) } }, "สแกน")));
-    });
-  $("#scanTable").replaceChildren(
-    h("thead", null, h("tr", null, ...["ชื่อเครื่อง", "เจ้าของ", "สถานะเครื่อง", "สถานะสแกน", "ออนไลน์ล่าสุด", ""].map(t => h("th", null, t)))),
-    h("tbody", null, ...rows));
-  $("#scanEmpty").classList.toggle("hidden", list.length > 0);
-}
 
 // ---- data ----------------------------------------------------------------------------------
 let refreshing = null;
@@ -1178,563 +750,6 @@ async function doRefresh() {
   }
 }
 
-// ---- drawer --------------------------------------------------------------------------------
-let deviceScene = null;
-function openDrawer(id) {
-  state.openId = id;
-  state.tab = "overview";
-  state.drawerVersion = null;
-  buildDrawerShell();
-  renderDrawer();
-  syncScenes();
-  $("#drawer").classList.add("open");
-  $("#drawer").setAttribute("aria-hidden", "false");
-  setTimeout(() => $("#drawerClose")?.focus(), 50);
-}
-function closeDrawer() {
-  if (!state.openId) return;
-  state.openId = null;
-  syncScenes();
-  $("#drawer").classList.remove("open");
-  $("#drawer").setAttribute("aria-hidden", "true");
-  const scene = deviceScene;
-  deviceScene = null;
-  setTimeout(() => scene?.dispose(), 600);
-}
-
-function buildDrawerShell() {
-  const panel = $("#drawerPanel");
-  deviceScene?.dispose();
-  const canvas = h("canvas", { class: "scene", "aria-hidden": "true" });
-  panel.replaceChildren(
-    h("div", { class: "drawer-head" },
-      h("div", { class: "device-3d" }, canvas),
-      h("div", { class: "drawer-title" },
-        h("h2", null, h("span", { class: "dot", id: "dTitleDot" }), h("span", { id: "dTitle" })),
-        h("div", { id: "dSerial" }),
-        h("div", { class: "badges", id: "dBadges", style: { marginTop: "8px" } }),
-        h("form", { class: "owner-edit", id: "ownerForm", on: { submit: e => { e.preventDefault(); saveOwner(); } } },
-          ...OWNER_FIELDS.map(([key, label]) => h("label", { class: "owner-field" }, h("span", null, label),
-            h("input", { class: "input", name: key, maxlength: "100", autocomplete: "off" }))),
-          h("button", { class: "btn primary small", type: "submit", id: "ownerSave" }, "บันทึก")),
-        h("div", { class: "owner-meta", id: "ownerMeta" })),
-      h("div", { class: "head-actions" },
-        h("button", { class: "btn small primary", id: "drawerScan", type: "button", title: SCAN_HINT, on: { click: requestScan } },
-          icon("refresh", 15), h("span", { id: "drawerScanText" }, SCAN_BUTTON.idle[0])),
-        h("button", { class: "btn small", id: "drawerExport", type: "button", title: "ส่งออกเครื่องนี้เป็น Excel (รูปแบบเดียวกับ ITAssetChecker)",
-          on: { click: () => (state.key && current()?.inv?.data ? exportMachines([state.openId]) : openExport([state.openId])) } },
-          icon("download", 15), "ส่งออก Excel"),
-        h("button", { class: "close", id: "drawerClose", type: "button", "aria-label": "ปิด", on: { click: closeDrawer } }, icon("close", 18)))),
-    h("nav", { class: "tabs", id: "dTabs", role: "tablist" }),
-    h("div", { class: "drawer-body", id: "dBody" }));
-  requestAnimationFrame(() => { deviceScene = createDeviceScene(canvas, { compact: true, interactive: true, camera: [0, 2.4, 6.6], fov: 34 }); renderDrawerHead(); });
-}
-
-function current() { return machines().find(m => m.id === state.openId); }
-
-function renderDrawerHead(m = current()) {
-  if (!m) return;
-  const st = usbStatus(m);
-  $("#dTitleDot").className = "dot " + st.dot;
-  $("#dTitle").textContent = m.hostname;
-  $("#dSerial").replaceChildren(serialLine(m.id));
-  const [agentLabel, agentTone] = AGENT_BADGE[agentOf(m)];
-  $("#dBadges").replaceChildren(...[badge(st.label, st.tone), m.usb?.blocked_count > 0 ? badge(`บล็อกอยู่ ${m.usb.blocked_count} อุปกรณ์`, "bad") : null, badge(agentLabel, agentTone)].filter(Boolean)); // replaceChildren(null) would print "null"
-  const form = $("#ownerForm");
-  // Rows saved before the split have only owner_name: show it under ชื่อ so saving doesn't drop it.
-  const legacy = m.info && !OWNER_FIELDS.some(([k]) => m.info[k]) ? { first_name: m.info.owner_name } : {};
-  for (const [key] of OWNER_FIELDS) {
-    const input = form.elements[key];
-    if (!form.contains(document.activeElement)) input.value = m.info?.[key] ?? legacy[key] ?? "";
-    input.disabled = !state.infoReady;
-  }
-  $("#ownerSave").disabled = !state.infoReady;
-  $("#ownerMeta").textContent = !state.infoReady ? "ยังไม่ได้สร้างตาราง machine_info"
-    : m.info ? `แก้ไขล่าสุดโดย ${m.info.updated_by || "—"} · ${fmtDate(m.info.updated_at)}` : "ยังไม่เคยบันทึกเจ้าของเครื่องนี้";
-  const [scanText, scanBusy] = SCAN_BUTTON[scanOf(m)];
-  $("#drawerScanText").textContent = state.scansReady ? scanText : "สแกนจากเว็บ (ยังไม่ได้ตั้งค่า)";
-  $("#drawerScan").disabled = scanBusy || !state.scansReady;
-  $("#drawerScan").title = state.scansReady ? SCAN_HINT : "ยังไม่ได้สร้างตาราง scan_requests (รัน supabase/schema.sql ใหม่)";
-  deviceScene?.setScreen({ mode: "device", title: m.hostname.length > 18 ? m.hostname.slice(0, 17) + "…" : m.hostname,
-    sub: m.info?.owner_name || st.short, color: st.color, locked: st.key === "locked" || st.key === "offline" });
-}
-
-async function saveOwner() {
-  const m = current();
-  if (!m) return;
-  const form = $("#ownerForm");
-  // owner_name null: the server trigger rebuilds it from the fields (all empty -> cleared).
-  const row = { machine_id: m.id, owner_name: null };
-  for (const [key] of OWNER_FIELDS) row[key] = form.elements[key].value.trim() || null;
-  $("#ownerSave").disabled = true;
-  const { error } = await client.from("machine_info").upsert(row, { onConflict: "machine_id" });
-  $("#ownerSave").disabled = false;
-  if (error) { toast("บันทึกไม่สำเร็จ: " + error.message, "bad"); return; }
-  document.activeElement?.blur();
-  const typed = OWNER_FIELDS.map(([k]) => row[k]).filter(Boolean).join(" · ");
-  toast(typed ? `บันทึกเจ้าของเครื่อง: ${typed}` : "ล้างข้อมูลเจ้าของเครื่องแล้ว", "ok");
-  await refresh();
-}
-
-// ---- change history (ประวัติการเปลี่ยนแปลง): fetched + decrypted on demand, cached per machine ----
-const histCache = new Map(); // machine_id -> { timeline: [...], owners: [...] } | "loading" | "error"
-async function loadHistory(machineId) {
-  if (histCache.has(machineId) || !state.key) return;
-  histCache.set(machineId, "loading");
-  try {
-    const key = state.key;
-    const [{ data: snaps, error: e1 }, { data: owners, error: e2 }] = await Promise.all([
-      client.from("computers_history").select("payload_enc,payload_iv,captured_at").eq("machine_id", machineId).order("captured_at"),
-      client.from("machine_info_history").select("owner_name,department,changed_at,changed_by").eq("machine_id", machineId).order("changed_at"),
-    ]);
-    if (e1 || e2) throw e1 || e2;
-    const inv = state.inv.get(machineId);
-    const snapshots = [];
-    for (const row of snaps) {
-      let data = null;
-      try { data = JSON.parse(await decryptPayload(key, row.payload_enc, row.payload_iv)); } catch { /* skip undecryptable snapshot */ }
-      snapshots.push({ at: row.captured_at, data });
-    }
-    if (inv?.data) snapshots.push({ at: inv.version, data: inv.data });
-    const ownerRows = owners.map(r => ({ owner_name: r.owner_name, department: r.department, updated_at: r.changed_at, updated_by: r.changed_by }));
-    histCache.set(machineId, { timeline: buildTimeline(snapshots), owners: ownerTimeline(ownerRows, state.info.find(i => i.machine_id === machineId)) });
-  } catch (e) { histCache.set(machineId, "error:" + e.message); }
-  if (state.openId === machineId && state.tab === "history") { state.drawerVersion = null; renderDrawer(); }
-}
-function historyPane(m) {
-  const cached = histCache.get(m.id);
-  if (!state.key) return h("p", { class: "empty" }, "ข้อมูลเครื่องยังล็อคอยู่ กดปุ่มปลดล็อคด้านบนก่อน จึงจะเห็นประวัติ");
-  if (cached === undefined || cached === "loading") { loadHistory(m.id); return h("p", { class: "empty" }, "กำลังโหลดประวัติ…"); }
-  if (typeof cached === "string") return h("p", { class: "empty" }, "โหลดประวัติไม่สำเร็จ: " + cached.replace(/^error:/, ""));
-  const { timeline, owners } = cached;
-  if (!timeline.length && !owners.length) return h("p", { class: "empty" }, "ยังไม่พบการเปลี่ยนแปลงที่บันทึกไว้ (เริ่มเก็บประวัติตั้งแต่เปิดใช้ฟีเจอร์นี้)");
-  const when = at => thaiShortDate(new Date(at)) + " " + thaiTime(new Date(at));
-  const row = (k, v) => [h("div", { class: "k" }, k), h("div", null, v)];
-  const ownerRow = o => row(when(o.at),
-    `${o.from.owner || "ไม่มี"} (${o.from.department || "-"}) → ${o.to.owner || "ไม่มี"} (${o.to.department || "-"})` + (o.by ? ` · โดย ${o.by}` : ""));
-  const changeRow = t => row(when(t.to), h("div", null, t.changes.map(c => h("div", null, c.text))));
-  return h("div", { class: "section" },
-    owners.length ? h("div", null, h("h3", null, icon("users", 16), "ประวัติเจ้าของเครื่อง"),
-      h("div", { class: "kv", style: { marginBottom: "16px" } }, owners.slice().reverse().flatMap(ownerRow))) : null,
-    timeline.length ? h("div", null, h("h3", null, icon("list", 16), "ประวัติเครื่อง (RAM / ดิสก์ / โปรแกรม)"),
-      h("div", { class: "kv" }, timeline.slice().reverse().filter(t => t.changes.length).flatMap(changeRow))) : null);
-}
-
-function tabsFor(m) {
-  const tabs = [{ key: "overview", label: "ภาพรวม", icon: "eye" }];
-  if (!m.pc) return tabs;
-  tabs.push({ key: "history", label: "ประวัติ", icon: "list" });
-  const d = m.inv?.data;
-  if (!d) return [...tabs, ...CATEGORIES.map(c => ({ ...c }))];
-  const known = new Set(CATEGORIES.map(c => c.key));
-  const extra = Object.keys(d).filter(k => !known.has(k)).map(k => ({ key: k, label: label(k), icon: "list" }));
-  return [...tabs, ...CATEGORIES.filter(c => c.key in d), ...extra, { key: "raw", label: "ข้อมูลดิบ (JSON)", icon: "code" }]
-    .map(t => ({ ...t, count: Array.isArray(d[t.key]) ? d[t.key].length : null }));
-}
-
-function renderDrawer() {
-  const m = current();
-  if (!m) { closeDrawer(); return; }
-  renderDrawerHead(m);
-  const version = JSON.stringify([m.pc?.updated_at, !!m.inv?.data, m.usb?.enabled, m.usb?.blocked_count, m.usb?.last_reason, usbStatus(m).key, m.info?.owner_name, m.info?.updated_at]);
-  if (version === state.drawerVersion) return; // keep table search/sort while nothing changed
-  state.drawerVersion = version;
-
-  const tabs = tabsFor(m);
-  if (!tabs.some(t => t.key === state.tab)) state.tab = "overview";
-  const nav = $("#dTabs");
-  nav.replaceChildren(...tabs.map(t => h("button", {
-    class: "tab" + (t.key === state.tab ? " active" : ""), type: "button", role: "tab", "aria-selected": String(t.key === state.tab),
-    dataset: { key: t.key }, on: { click: () => { state.tab = t.key; state.drawerVersion = null; renderDrawer(); } },
-  }, icon(t.icon, 15), t.label, t.count != null ? h("span", { class: "count" + (t.alert && t.count ? " alert" : "") }, t.count) : null)),
-  h("span", { class: "tab-ink" }));
-  requestAnimationFrame(() => {
-    const active = nav.querySelector(".tab.active"), ink = nav.querySelector(".tab-ink");
-    if (active && ink) { ink.style.left = active.offsetLeft + "px"; ink.style.width = active.offsetWidth + "px"; active.scrollIntoView({ block: "nearest", inline: "nearest" }); }
-  });
-
-  $("#dBody").replaceChildren(h("div", { class: "pane", role: "tabpanel" }, renderPane(m, state.tab)));
-}
-
-function renderPane(m, tab) {
-  if (tab === "overview") return overviewPane(m);
-  if (tab === "history") return historyPane(m);
-  const d = m.inv?.data;
-  if (!d) return lockedPane(m);
-  if (tab === "raw") {
-    const json = JSON.stringify(d, null, 2);
-    return [h("div", { class: "table-tools" }, h("span", { class: "muted" }, "ข้อมูลทั้งหมดที่ ITAssetChecker ส่งมา ไม่มีการตัดหรือแปลง"),
-      h("button", { class: "btn small", type: "button", style: { marginLeft: "auto" }, on: { click: () => copyText(json) } }, icon("copy", 14), "คัดลอก")),
-      h("pre", { class: "log" }, json)];
-  }
-  const cat = CATEGORIES.find(c => c.key === tab);
-  const value = d[tab];
-  if (tab === "log") return h("pre", { class: "log" }, (value || []).join("\n") || "—");
-  return h("div", { class: "section" }, h("h3", null, icon(cat?.icon || "list", 16), cat?.label || label(tab)), renderValue(value, tab, true));
-}
-
-function lockedPane(m) {
-  if (m.inv?.error) return h("div", { class: "locked-pane" }, h("div", { class: "lock-icon" }, icon("alert", 30)),
-    h("h3", null, "ถอดรหัสข้อมูลเครื่องนี้ไม่ได้"), h("p", { class: "muted" }, "ข้อมูลเครื่องนี้ถูกส่งมาด้วยรหัสถอดข้อมูลคนละตัวกับที่ใช้ปลดล็อคอยู่ ให้สแกนและส่งจากเครื่องนี้ใหม่ด้วยรหัสเดียวกับเครื่องอื่น"));
-  const input = h("input", { class: "input", type: "password", placeholder: "รหัสถอดข้อมูลเครื่อง", autocomplete: "off" });
-  return h("div", { class: "locked-pane" }, h("div", { class: "lock-icon" }, icon("lock", 30)),
-    h("h3", null, "ข้อมูลเครื่องถูกเข้ารหัสไว้"),
-    h("p", { class: "muted" }, "ใส่รหัสถอดข้อมูลเครื่อง (ตัวเดียวกับใน config.json ของ ITAssetChecker) เพื่อดูข้อมูลทุกหมวด รหัสนี้ไม่ถูกส่งออกไปไหน"),
-    h("form", { on: { submit: async e => { e.preventDefault(); const p = input.value; input.value = ""; if (p) await unlock(p); } } },
-      input, h("button", { class: "btn primary", type: "submit" }, icon("unlock", 16), "ปลดล็อค")));
-}
-
-const tile = (k, v, opts = {}) => h("div", { class: "tile" + (opts.onClick ? " link" : ""), style: { animationDelay: (opts.i || 0) * 40 + "ms" },
-  on: opts.onClick ? { click: opts.onClick } : null }, h("div", { class: "k" }, k), h("div", { class: "v" }, v));
-
-const CHECK_ICON = { pass: "✓", warn: "!", fail: "✕", unknown: "?" };
-const CHECK_BADGE = { pass: ["ผ่าน", "ok"], warn: ["ควรตรวจ", "warn"], fail: ["ไม่ผ่าน", "bad"], unknown: ["ไม่มีข้อมูล", ""] };
-function healthSection(d) {
-  const r = securityChecklist(d);
-  const color = { ok: "var(--neon-emerald)", warn: "var(--neon-amber)", bad: "var(--neon-rose)" }[r.grade.tone] || "var(--faint)";
-  const ring = h("div", { class: "score-ring", style: { "--p": r.score ?? 0, "--c": color } },
-    h("div", { class: "num" }, h("b", null, r.score ?? "—"), h("span", null, r.grade.label)));
-  const row = i => h("div", { class: "check-row" },
-    h("span", { class: "check-ico " + i.state, "aria-hidden": "true" }, CHECK_ICON[i.state]),
-    h("div", null, h("div", { class: "check-title" }, i.label), i.detail ? h("div", { class: "check-detail" }, i.detail) : null),
-    badge(...CHECK_BADGE[i.state]));
-  return h("div", { class: "section" }, h("h3", null, icon("shield", 16), "สุขภาพระบบและการป้องกัน"),
-    h("div", { class: "health-card" },
-      h("div", { class: "score-box" }, ring, h("div", { class: "score-sub" }, `ผ่าน ${r.passed} จาก ${r.known} มาตรการ`)),
-      h("div", { class: "check-list" }, r.items.map(row))));
-}
-
-function overviewPane(m) {
-  const st = usbStatus(m);
-  const out = [];
-  out.push(h("div", { class: "section" }, h("h3", null, icon("usb", 16), "การล็อค USB (UsbGuard)"),
-    m.usb ? h("div", { class: "tiles" },
-      tile("สถานะ", badge(st.label, st.tone)),
-      tile("อุปกรณ์ที่ถูกบล็อกตอนนี้", String(m.usb.blocked_count), { i: 1 }),
-      tile("เหตุผลที่บล็อกล่าสุด", m.usb.last_reason || "—", { i: 2 }),
-      tile("ส่งสัญญาณล่าสุด", h("span", null, liveTime(m.id, "usb"), h("div", { class: "muted", style: { fontSize: "12px", fontWeight: "400" } }, fmtDate(m.usb.last_seen))), { i: 3 }))
-      : h("p", { class: "muted" }, "เครื่องนี้ยังไม่ได้ติดตั้ง UsbGuard หรือยังไม่เคยส่งสถานะเข้ามา")));
-
-  if (!m.pc) {
-    out.push(h("div", { class: "section" }, h("h3", null, icon("cpu", 16), "ข้อมูลเครื่อง (ITAssetChecker)"),
-      h("p", { class: "muted" }, "ยังไม่มีข้อมูลเครื่องนี้ — เปิด ITAssetChecker บนเครื่อง กดสแกน แล้วกด ส่งขึ้นเว็บ")));
-    return out;
-  }
-  const d = m.inv?.data;
-  if (!d) { out.push(lockedPane(m)); return out; }
-
-  out.push(healthSection(d));
-  const x = d.hardware || {};
-  out.push(h("div", { class: "section" }, h("h3", null, icon("cpu", 16), "สเปกเครื่อง"), h("div", { class: "tiles" },
-    tile("ผู้ผลิต / รุ่น", [x.manufacturer, x.model].filter(Boolean).join(" ") || "—"),
-    tile("CPU", h("span", null, x.cpuName || "—", h("div", { class: "muted", style: { fontSize: "12px", fontWeight: "400" } }, `${x.cpuCores ?? "?"} คอร์ · ${x.cpuThreads ?? "?"} เธรด`)), { i: 1 }),
-    tile("RAM ทั้งหมด", x.totalRAM || "—", { i: 2 }),
-    tile("ระบบปฏิบัติการ", h("span", null, x.osCaption || "—", h("div", { class: "muted", style: { fontSize: "12px", fontWeight: "400" } }, `เวอร์ชัน ${x.osVersion || "?"} · บิลด์ ${x.osBuild || "?"}`)), { i: 3 }),
-    tile("การ์ดจอ", (x.gpUs || x.gpus || []).join(", ") || "—", { i: 4 }),
-    tile("ซีเรียล BIOS", h("span", { class: "mono" }, x.biosSerial || "—"), { i: 5 }),
-    tile("สแกนล่าสุด", h("span", null, liveTime(m.id, "pc"), h("div", { class: "muted", style: { fontSize: "12px", fontWeight: "400" } }, fmtDate(m.pc.last_seen))), { i: 6 }))));
-
-  if (d.disks?.length) {
-    out.push(h("div", { class: "section" }, h("h3", null, icon("disk", 16), "พื้นที่ดิสก์"), h("div", { class: "tiles" },
-      d.disks.map((k, i) => tile(`${k.driveLetter || "?"} ${k.label || ""}`.trim(), h("div", null,
-        usageBar(k.freePercent), h("div", { class: "muted", style: { fontSize: "12px", fontWeight: "400", marginTop: "4px" } },
-          `ว่าง ${k.freeGB} GB จาก ${k.totalGB} GB (${k.fileSystem || "?"})`)), { i })))));
-  }
-
-  const s = d.security || {};
-  const pill = (k, v, bad = false) => tile(k, badge(v === true ? "เปิด" : v === false ? "ปิด" : (v || "—"), bad ? (tone(v) === "ok" ? "warn" : tone(v) === "bad" ? "ok" : "") : tone(v)));
-  out.push(h("div", { class: "section" }, h("h3", null, icon("shield", 16), "ความปลอดภัยโดยสรุป"), h("div", { class: "tiles" },
-    pill("ไฟร์วอลล์ (Domain)", s.firewallDomain), pill("ไฟร์วอลล์ (Private)", s.firewallPrivate), pill("ไฟร์วอลล์ (Public)", s.firewallPublic),
-    pill("Defender แบบเรียลไทม์", s.defenderRealTime), pill("UAC", s.uacEnabled), pill("Remote Desktop (RDP)", s.rdpEnabled, true),
-    tile("BitLocker", h("div", { class: "pills" }, (s.bitLocker || []).length ? s.bitLocker.map(b => badge(`${b.driveLetter} ${b.protectionStatus}`, tone(b.protectionStatus))) : "—")),
-    tile("อัปเดตล่าสุด", s.latestHotfix || "—"))));
-
-  const counts = CATEGORIES.filter(c => Array.isArray(d[c.key]) && c.key !== "log");
-  out.push(h("div", { class: "section" }, h("h3", null, icon("list", 16), "จำนวนรายการในแต่ละหมวด (คลิกเพื่อเปิด)"), h("div", { class: "tiles" },
-    counts.map((c, i) => tile(c.label, h("span", { style: { fontSize: "22px", color: c.alert && d[c.key].length ? "#fca5a5" : null } }, String(d[c.key].length)),
-      { i, onClick: () => { state.tab = c.key; state.drawerVersion = null; renderDrawer(); } })))));
-  return out;
-}
-
-function usageBar(freePercent) {
-  const free = Number(freePercent);
-  const used = Number.isFinite(free) ? Math.max(0, Math.min(100, 100 - free)) : 0;
-  const cls = free < 10 ? "bad" : free < 20 ? "warn" : "";
-  return h("div", { class: "usage", title: `ว่าง ${freePercent}%` },
-    h("div", { class: "track" }, h("div", { class: "fill " + cls, style: { width: used + "%" } })), h("span", { class: "num" }, `${used.toFixed(0)}%`));
-}
-
-// ---- generic rendering: shows every field, whatever its shape -------------------------------
-function renderValue(v, key = "", top = false) {
-  if (v == null || v === "") return h("span", { class: "muted" }, "—");
-  if (typeof v === "boolean") return h("span", { class: "bool " + (v ? "yes" : "no") }, v ? "✓ ใช่" : "✗ ไม่ใช่");
-  if (Array.isArray(v)) {
-    if (!v.length) return h("span", { class: "muted" }, top ? "ไม่มีรายการ" : "—");
-    if (v.every(x => x == null || typeof x !== "object")) return h("div", { class: "pills" }, v.map(x => badge(String(x ?? "—"))));
-    return renderTable(v, { searchable: top || v.length > 8 });
-  }
-  if (typeof v === "object") return renderKV(v);
-  return String(v);
-}
-
-function renderKV(obj) {
-  return h("div", { class: "kv" }, Object.entries(obj).flatMap(([k, v]) => [
-    h("div", { class: "k", title: k }, label(k)), h("div", null, renderValue(v, k)),
-  ]));
-}
-
-function renderTable(rows, { searchable = true } = {}) {
-  const cols = [];
-  for (const r of rows) for (const k of Object.keys(r ?? {})) if (!cols.includes(k)) cols.push(k);
-  let sortKey = null, sortDir = 1, query = "";
-  const tbody = h("tbody");
-  const countEl = h("span", { class: "count" });
-  const headCells = cols.map(k => h("th", { title: `${k} — คลิกเพื่อเรียง`, on: { click: () => { sortDir = sortKey === k ? -sortDir : 1; sortKey = k; draw(); } } },
-    label(k), h("span", { class: "arrow" }, "▲")));
-
-  const cellText = v => v == null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
-  function draw() {
-    let list = rows;
-    if (query) { const q = query.toLowerCase(); list = list.filter(r => cols.some(k => cellText(r?.[k]).toLowerCase().includes(q))); }
-    if (sortKey) {
-      list = [...list].sort((a, b) => {
-        const x = a?.[sortKey], y = b?.[sortKey];
-        if (typeof x === "number" && typeof y === "number") return (x - y) * sortDir;
-        return cellText(x).localeCompare(cellText(y), "th", { numeric: true }) * sortDir;
-      });
-    }
-    headCells.forEach((th, i) => {
-      th.classList.toggle("sorted", cols[i] === sortKey);
-      th.querySelector(".arrow").textContent = cols[i] === sortKey && sortDir < 0 ? "▼" : "▲";
-    });
-    tbody.replaceChildren(...list.map(r => h("tr", null, cols.map(k => {
-      const v = r?.[k];
-      if (k.toLowerCase() === "freepercent" && v != null) return h("td", null, h("div", null, String(v)), usageBar(v));
-      return h("td", { class: typeof v === "number" ? "num" : null }, renderValue(v, k));
-    }))));
-    countEl.textContent = query ? `แสดง ${list.length} จาก ${rows.length} รายการ` : `${rows.length} รายการ`;
-  }
-  draw();
-
-  const tools = h("div", { class: "table-tools" },
-    searchable ? h("input", { class: "input", type: "search", placeholder: "ค้นหาในตารางนี้…", on: { input: e => { query = e.target.value; draw(); } } }) : null,
-    countEl);
-  return h("div", null, tools, h("div", { class: "table-wrap" }, h("table", null, h("thead", null, h("tr", null, headCells)), tbody)));
-}
-
-// ---- Excel export (same format as ITAssetChecker's "Export Excel") ---------------------------
-function download(bytes, filename, type) {
-  const url = URL.createObjectURL(new Blob([bytes], { type }));
-  const a = h("a", { href: url, download: filename, style: { display: "none" } });
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 10000);
-}
-const safeName = s => String(s).replace(/[\\/:*?"<>|\x00-\x1f]/g, "_").trim() || "unknown";
-const today = () => new Date().toLocaleDateString("sv-SE"); // YYYY-MM-DD
-
-// File named after the machine's owner. Owner with several machines -> "<owner>_<computer>";
-// no owner yet -> "ไม่ระบุเจ้าของ_<computer>" so it's obvious which still need one.
-function exportFileName(m, ownerCount) {
-  const computer = safeName(m.inv.data.hardware?.computerName || m.hostname);
-  const owner = m.info?.owner_name?.trim();
-  if (!owner) return `ไม่ระบุเจ้าของ_${computer}`;
-  return ownerCount.get(owner.toLowerCase()) > 1 ? `${safeName(owner)}_${computer}` : safeName(owner);
-}
-
-// One .xlsx per machine; several machines -> one .zip of them.
-async function exportMachines(ids, onProgress = () => {}) {
-  const list = machines().filter(m => ids.includes(m.id));
-  const ready = list.filter(m => m.inv?.data);
-  const skipped = list.filter(m => !m.inv?.data).map(m => m.hostname);
-  if (!ready.length) { toast("ไม่มีเครื่องที่ส่งออกได้ (ต้องมีข้อมูลเครื่องและปลดล็อคแล้ว)", "bad"); return false; }
-
-  const ownerCount = new Map();
-  for (const m of ready) {
-    const o = m.info?.owner_name?.trim().toLowerCase();
-    if (o) ownerCount.set(o, (ownerCount.get(o) || 0) + 1);
-  }
-  const all = ready.length === state.pcs.length;
-  const root = `IT_Asset_${all ? "ทั้งหมด" : ready.length + "เครื่อง"}_${today()}`;
-  const files = [], used = new Set();
-  for (const [i, m] of ready.entries()) {
-    onProgress(i + 1, ready.length);
-    // zip layout: <root>/<แผนก>/<owner>.xlsx — extracting gives one folder per department
-    const dept = m.info?.department?.trim() ? safeName(m.info.department) : "ไม่ระบุแผนก";
-    let name = `${dept}/${exportFileName(m, ownerCount)}`;
-    if (used.has(name.toLowerCase())) name += `_${safeName(m.id)}`; // still clashing (same owner + same hostname)
-    used.add(name.toLowerCase());
-    files.push({ name: `${root}/${name}.xlsx`, data: await assetXlsx(m.inv.data) });
-    await yieldToUi();
-  }
-
-  if (files.length === 1) {
-    download(files[0].data, files[0].name.split("/").pop(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-  } else {
-    download(await zip(files), `${root}.zip`, "application/zip");
-  }
-  toast(`ส่งออกแล้ว ${files.length} เครื่อง` + (skipped.length ? ` (ข้าม ${skipped.length} เครื่องที่ไม่มีข้อมูล)` : ""), "ok");
-  return true;
-}
-
-function closeExport() { $("#exportModal").classList.add("hidden"); }
-
-function openExport(preselect = []) {
-  const modal = $("#exportModal"), panel = $("#exportPanel");
-  modal.classList.remove("hidden");
-  const heading = [h("h2", null, icon("sheet", 20), "ส่งออกข้อมูลเครื่องเป็น Excel"),
-    h("p", { class: "muted" }, "รูปแบบเดียวกับปุ่ม Export Excel ของ ITAssetChecker · 1 ไฟล์ต่อ 1 เครื่อง · เลือกหลายเครื่องจะได้ไฟล์ .zip แตกออกมาเป็นโฟลเดอร์แยกตามแผนก")];
-
-  if (!state.key) {
-    const input = h("input", { class: "input", type: "password", placeholder: "รหัสถอดข้อมูลเครื่อง", autocomplete: "off" });
-    panel.replaceChildren(...heading, h("div", { class: "locked-pane", style: { margin: "20px auto" } },
-      h("div", { class: "lock-icon" }, icon("lock", 30)),
-      h("p", { class: "muted" }, "ต้องปลดล็อคข้อมูลเครื่องก่อน ไฟล์ Excel สร้างจากข้อมูลที่ถอดรหัสในเบราว์เซอร์นี้เท่านั้น"),
-      h("form", { on: { submit: async e => { e.preventDefault(); const p = input.value; input.value = ""; if (p && await unlock(p)) openExport(preselect); } } },
-        input, h("button", { class: "btn primary", type: "submit" }, icon("unlock", 16), "ปลดล็อค"))),
-      h("div", { class: "modal-foot" }, h("button", { class: "btn", type: "button", on: { click: closeExport } }, "ปิด")));
-    setTimeout(() => input.focus(), 30);
-    return;
-  }
-
-  const all = machines().sort(SORTS.name);
-  const exportable = all.filter(m => m.inv?.data);
-  const noData = all.length - exportable.length;
-  const selected = new Set(preselect.filter(id => exportable.some(m => m.id === id)));
-  let query = "";
-
-  const listEl = h("div", { class: "pick-list" });
-  const countEl = h("span", { class: "muted" });
-  const goBtn = h("button", { class: "btn primary", type: "button" });
-  const visible = () => exportable.filter(m => !query || cardEntry(m).text.includes(query));
-
-  function update() {
-    countEl.textContent = `เลือก ${selected.size} จาก ${exportable.length} เครื่อง`;
-    goBtn.disabled = !selected.size;
-    goBtn.replaceChildren(icon("download", 16), selected.size > 1 ? `ส่งออก ${selected.size} เครื่อง (.zip)` : "ส่งออก (.xlsx)");
-  }
-  function drawList() {
-    const rows = visible();
-    listEl.replaceChildren(...(rows.length ? rows.map(m => {
-      const box = h("input", { type: "checkbox", on: { change: e => { e.target.checked ? selected.add(m.id) : selected.delete(m.id); update(); } } });
-      box.checked = selected.has(m.id);
-      return h("label", { class: "pick-row" }, box,
-        h("span", { class: "pick-main" }, h("b", null, m.hostname), h("span", { class: "muted" }, m.info?.owner_name || "ยังไม่ระบุเจ้าของ")),
-        h("span", { class: "mono muted" }, m.id),
-        h("span", { class: "muted" }, "สแกน ", relTime(m.pc?.last_seen)));
-    }) : [h("p", { class: "muted", style: { padding: "16px" } }, "ไม่พบเครื่องที่ตรงกับคำค้น")]));
-  }
-
-  goBtn.addEventListener("click", async () => {
-    goBtn.disabled = true;
-    const ok = await exportMachines([...selected], (i, n) => { goBtn.replaceChildren(icon("download", 16), `กำลังสร้างไฟล์ ${i}/${n}…`); });
-    update();
-    if (ok) closeExport();
-  });
-
-  panel.replaceChildren(...heading,
-    h("div", { class: "table-tools" },
-      h("input", { class: "input", type: "search", placeholder: "ค้นหาชื่อเครื่อง เจ้าของ ซีเรียล…",
-        on: { input: e => { query = e.target.value.trim().toLowerCase(); drawList(); } } }),
-      h("button", { class: "btn small", type: "button", on: { click: () => { visible().forEach(m => selected.add(m.id)); drawList(); update(); } } }, "เลือกทั้งหมด"),
-      h("button", { class: "btn small ghost", type: "button", on: { click: () => { selected.clear(); drawList(); update(); } } }, "ล้าง")),
-    listEl,
-    noData ? h("p", { class: "muted", style: { fontSize: "12px", margin: "8px 0 0" } },
-      `อีก ${noData} เครื่องยังไม่มีข้อมูลจาก ITAssetChecker หรือถอดรหัสไม่ได้ จึงไม่อยู่ในรายการ`) : null,
-    h("div", { class: "modal-foot" }, countEl, h("button", { class: "btn ghost", type: "button", on: { click: closeExport } }, "ยกเลิก"), goBtn));
-  drawList();
-  update();
-}
-
-// ---- Import: historical machines from a filled-in .xlsx template ---------------------------
-// Serial-number collision rule (explicit, not guessed): if a machine_id already has a row in
-// `computers`, ask per file whether to overwrite it or skip — never silently overwrite real data.
-function closeImport() { $("#importModal").classList.add("hidden"); }
-
-function openImport() {
-  const modal = $("#importModal"), panel = $("#importPanel");
-  modal.classList.remove("hidden");
-  const heading = [h("h2", null, icon("upload", 20), "นำเข้าข้อมูลเครื่องเก่า"),
-    h("p", { class: "muted" }, "1 ไฟล์ Excel ต่อ 1 เครื่อง รูปแบบเดียวกับที่ ITAssetChecker ส่งออก (เพิ่มชีท Owner) · เลือกได้หลายไฟล์พร้อมกัน")];
-
-  const rows = []; // { file, status, machineId, hostname, owner, data, error, existing, decision }
-  const listEl = h("div", { class: "pick-list" });
-  const goBtn = h("button", { class: "btn primary", type: "button", disabled: true }, icon("upload", 16), "นำเข้า");
-  const fileInput = h("input", { class: "input", type: "file", accept: ".xlsx", multiple: true });
-
-  function rowReady(r) { return r.status === "ready" || (r.status === "conflict" && r.decision === "overwrite"); }
-  function updateGoBtn() {
-    const n = rows.filter(rowReady).length;
-    goBtn.disabled = !n || rows.some(r => r.status === "checking" || r.status === "parsing" || r.status === "uploading");
-    goBtn.replaceChildren(icon("upload", 16), n ? `นำเข้า ${n} เครื่อง` : "นำเข้า");
-  }
-
-  function drawRows() {
-    listEl.replaceChildren(...(rows.length ? rows.map(r => {
-      const sub = r.status === "error" ? h("span", { style: { color: C.bad } }, r.error)
-        : r.status === "conflict" ? h("span", { style: { color: C.warn } },
-            `มีข้อมูลสแกนจริงอยู่แล้ว (อัปเดตล่าสุด ${relTime(r.existing.updated_at)}) — `,
-            h("button", { class: "btn small", type: "button", on: { click: () => { r.decision = "overwrite"; drawRows(); updateGoBtn(); } } }, r.decision === "overwrite" ? "✓ ทับข้อมูลเดิม" : "ทับข้อมูลเดิม"),
-            " ",
-            h("button", { class: "btn small ghost", type: "button", on: { click: () => { r.decision = "skip"; drawRows(); updateGoBtn(); } } }, r.decision === "skip" ? "✓ ข้ามเครื่องนี้" : "ข้ามเครื่องนี้"))
-        : h("span", { class: "muted" }, { parsing: "กำลังอ่านไฟล์…", checking: "กำลังตรวจสอบซีเรียล…", ready: "พร้อมนำเข้า", uploading: "กำลังอัปโหลด…", done: "นำเข้าแล้ว" }[r.status] || "");
-      return h("div", { class: "pick-row" },
-        h("span", { class: "pick-main" }, h("b", null, r.hostname || r.file.name), h("span", { class: "muted" }, [r.owner?.firstName, r.owner?.lastName].filter(Boolean).join(" ") || "ยังไม่ระบุเจ้าของ")),
-        h("span", { class: "mono muted" }, r.machineId || ""), sub);
-    }) : [h("p", { class: "muted", style: { padding: "16px" } }, "ยังไม่ได้เลือกไฟล์")]));
-  }
-
-  fileInput.addEventListener("change", async () => {
-    const files = [...fileInput.files];
-    fileInput.value = "";
-    for (const file of files) {
-      const r = { file, status: "parsing", hostname: file.name, machineId: "", owner: null, data: null, error: null, existing: null, decision: null };
-      rows.push(r);
-      drawRows(); updateGoBtn();
-      try {
-        const parsed = await parseImportFile(file);
-        Object.assign(r, parsed, { status: "checking" });
-        drawRows();
-        const { data: existing } = await client.from("computers").select("machine_id,updated_at").eq("machine_id", r.machineId);
-        r.existing = existing && existing[0] ? existing[0] : null;
-        r.status = r.existing ? "conflict" : "ready";
-      } catch (e) {
-        r.status = "error"; r.error = e.message || String(e);
-      }
-      drawRows(); updateGoBtn();
-    }
-  });
-
-  goBtn.addEventListener("click", async () => {
-    goBtn.disabled = true;
-    const toUpload = rows.filter(rowReady);
-    let ok = 0, fail = 0;
-    for (const r of toUpload) {
-      r.status = "uploading"; drawRows();
-      try {
-        await uploadMachine(r, { supabaseUrl: SUPABASE_URL, anonKey: SUPABASE_ANON_KEY });
-        r.status = "done"; ok++;
-      } catch (e) {
-        r.status = "error"; r.error = e.message || String(e); fail++;
-      }
-      drawRows(); updateGoBtn();
-    }
-    toast(`นำเข้าสำเร็จ ${ok} เครื่อง` + (fail ? ` (ล้มเหลว ${fail} เครื่อง)` : ""), fail && !ok ? "bad" : "ok");
-    if (ok) refresh();
-  });
-
-  panel.replaceChildren(...heading,
-    h("div", { class: "table-tools" },
-      h("button", { class: "btn small", type: "button", on: { click: async () => download(await templateXlsx(), "เทมเพลตนำเข้าเครื่องเก่า.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet") } },
-        icon("download", 16), "ดาวน์โหลดเทมเพลต"),
-      fileInput),
-    listEl,
-    h("div", { class: "modal-foot" }, h("button", { class: "btn ghost", type: "button", on: { click: closeImport } }, "ปิด"), goBtn));
-  drawRows();
-  updateGoBtn();
-}
-
 // ---- lock chip & popover -------------------------------------------------------------------
 function updateLockChip() {
   const chip = $("#lockChip");
@@ -1764,6 +779,61 @@ function togglePopover() {
   }
   pop.classList.remove("hidden");
 }
+
+// ---- page modules ---------------------------------------------------------------------------
+// Each page lives in its own file (pages/*.js, drawer.js, export-import.js). They receive the shared
+// helpers and the live state from here, so their function bodies are the same as before the split.
+// Cross-page calls go through the `let` bindings below, which are assigned before the app starts.
+let fleet, checkupPage, emailsPage, licensesPage, scanPage, drawerPage, exportPage;
+
+fleet = createFleetPage({
+  $, C, FILTERS, SORTS, ageSeconds, badge, countUp, h, healthBadge, healthIssues, healthSeverity, icon,
+  lastActivity, liveOnlineBadge, liveTime, machines, ownerLine, relTime, rerender, searchText, serialLine,
+  specLine, state, updateRelTimes, usbStatus, duplicateBadge, outdatedBadge, getScene: () => heroScene,
+  openDrawer: (id) => drawerPage.openDrawer(id),
+});
+const { renderKpis, renderChips, renderGrid, renderHero, setFilter, setView, cardEntry, visibleMachines } = fleet;
+
+emailsPage = createEmailsPage({ $, groupEmails, groupStats, h, state, thaiShortDate });
+const { emailData, personCell, EMAIL_HEAD, emailCells, renderEmails } = emailsPage;
+
+licensesPage = createLicensesPage({
+  $, appsToVerify, badge, client, h, licenseIssues, machines, searchText, showBanner, state, toast,
+  openDrawer: (id) => drawerPage.openDrawer(id),
+});
+const { fetchLicenses, licenseData, renderLicenses } = licensesPage;
+
+scanPage = createScanPage({
+  $, C, SCAN_GIVE_UP_MS, badge, h, machines, refresh, relTime, state, toast, getScene: () => scanScene,
+  openDrawer: (id) => drawerPage.openDrawer(id),
+  current: () => drawerPage.current(),
+});
+const { fetchScans, fetchAgents, notifyScans, requestScanBulk, renderScanPage, scanOf, agentOf } = scanPage;
+
+drawerPage = createDrawer({
+  $, CATEGORIES, OWNER_FIELDS, badge, buildTimeline, client, copyText, createDeviceScene, decryptPayload,
+  fmtDate, h, icon, label, liveTime, machines, ownerTimeline, refresh, securityChecklist, serialLine, state,
+  syncScenes, thaiShortDate, thaiTime, toast, tone, unlock, usbStatus,
+  AGENT_BADGE: scanPage.AGENT_BADGE, SCAN_BUTTON: scanPage.SCAN_BUTTON, SCAN_HINT: scanPage.SCAN_HINT,
+  agentOf: scanPage.agentOf, scanOf: scanPage.scanOf,
+  exportMachines: (ids, onProgress) => exportPage.exportMachines(ids, onProgress),
+  openExport: (preselect) => exportPage.openExport(preselect),
+  requestScan: () => scanPage.requestScan(),
+});
+const { openDrawer, closeDrawer, current, renderDrawer } = drawerPage;
+
+exportPage = createExportImport({
+  $, C, SORTS, SUPABASE_ANON_KEY, SUPABASE_URL, assetXlsx, client, h, icon, machines, parseImportFile,
+  refresh, relTime, state, templateXlsx, toast, unlock, uploadMachine, yieldToUi, zip,
+  cardEntry: (m) => fleet.cardEntry(m),
+});
+const { openExport, openImport, closeExport, closeImport } = exportPage;
+
+checkupPage = createCheckupPage({
+  $, CHECKUP_DEFAULTS, badge, buildSchedule, client, h, machines, state, thaiDate, thaiShortDate, thaiTime,
+  toast, printCheckup,
+});
+const { checkupSettings, loadCheckupSettings, checkupSchedule, renderCheckup, fillCheckupForm, saveCheckupForm } = checkupPage;
 
 // ---- views ---------------------------------------------------------------------------------
 let loginScene = null;
@@ -1820,7 +890,7 @@ $("#signOut").addEventListener("click", async () => {
   state.timers.forEach(clearInterval);
   state.timers = [];
   closeDrawer();
-  state.key = null; state.inv.clear(); state.sig = null; checkupNotified = false; checkupStore = {};
+  state.key = null; state.inv.clear(); state.sig = null; checkupPage.reset();
   cardCache.clear();
   heroScene?.dispose(); heroScene = null;
   scanScene?.dispose(); scanScene = null;
