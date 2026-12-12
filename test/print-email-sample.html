@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<title>ตัวอย่างรายงานอีเมล (ข้อมูลสมมติ)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Print harness for printEmails(): the report parts come from ../report.js (the same module
+     app.js uses), so this sample cannot drift from the real report. Made-up data only.
+     ES modules do not load from file://, so serve the dashboard folder and open this page over HTTP:
+       python -m http.server 8792 --bind 127.0.0.1
+       chrome --headless=new --disable-gpu --no-pdf-header-footer \
+         --print-to-pdf=out.pdf http://127.0.0.1:8792/test/print-email-sample.html -->
+<link rel="stylesheet" href="../fonts.css" />
+<link rel="stylesheet" href="../styles.css" />
+</head>
+<body class="noise">
+<div id="printReport"></div>
+<script type="module">
+import { h, printHead, printStats, printNote, printSection } from "../report.js";
+
+const PRINTED = new Date(2026, 11, 1, 14, 5);
+const SUB = "รายงานจากข้อมูลที่ ITAssetChecker สแกน · ระบบตรวจสอบทรัพย์สินไอที";
+const OWNERS = ["สมชาย ใจดี", "ปิยะพร วัฒนกุล", "ธนากร ศรีสุข", "กมลชนก อินทร์ทอง", "วีระชัย พงษ์พันธ์",
+  "ณัฐพล เกษมสุข", "อรทัย บุญมาก", "ชัยวัฒน์ สุขสวัสดิ์", "พิมพ์ชนก แก้วมณี", "อนุชา ทรัพย์เจริญ"];
+const DEPTS = ["ฝ่ายบัญชี", "ฝ่ายขาย", "ฝ่ายผลิต", "ฝ่ายไอที", "ฝ่ายบุคคล"];
+// Same columns as EMAIL_HEAD / emailCells() in app.js.
+const EMAIL_HEAD = ["อีเมล", "ผู้ใช้", "แผนก", "ตำแหน่ง", "ชื่อเครื่อง", "ซีเรียล", "พบที่", "ผู้ใช้ Windows", "สแกนล่าสุด"];
+
+const domain = (name, count) => ({
+  domain: name,
+  rows: Array.from({ length: count }, (_, i) => [
+    `${name.split(".")[0]}.${String(i + 1).padStart(3, "0")}@${name}`,
+    OWNERS[i % OWNERS.length], DEPTS[i % DEPTS.length], i % 3 === 0 ? "ผู้จัดการแผนก" : "เจ้าหน้าที่",
+    `PC-${name.slice(0, 2).toUpperCase()}-${String(i + 1).padStart(3, "0")}`,
+    `SN-2026-${2000 + i}`, i % 2 ? "Windows, Office" : "Windows, OneDrive, Chrome",
+    i % 4 === 0 ? "admin" : "user", `${1 + (i % 28)} พ.ย. 2569`,
+  ]),
+});
+const domains = [domain("company.co.th", 18), domain("factory.co.th", 60), domain("sales.co.th", 5)];
+const all = domains.flatMap(d => d.rows);
+const depts = [...new Set(all.map(r => r[2]))].sort((a, b) => a.localeCompare(b, "th"));
+const machines = new Set(all.map(r => r[4])).size;
+
+const pages = [h("section", { class: "print-page print-wide" },
+  printHead("รายงานอีเมลผู้ใช้งาน แยกตามโดเมน", SUB, PRINTED),
+  printStats([["อีเมลทั้งหมด", new Set(all.map(r => r[0])).size], ["เครื่องที่มีข้อมูล", machines], ["โดเมน", domains.length]]),
+  printNote(`ข้อมูลจากเครื่องที่ปลดล็อคได้ ${machines} จาก ${machines + 12} เครื่อง · อีก 12 เครื่องยังไม่มีข้อมูลหรือยังล็อคอยู่ จึงไม่ปรากฏในรายงานนี้`),
+  printSection(1, "สรุปตามโดเมน", ["โดเมน", "จำนวนอีเมล", "จำนวนเครื่อง", "จำนวนแผนก"],
+    domains.map(d => ["@" + d.domain, d.rows.length, new Set(d.rows.map(r => r[4])).size, new Set(d.rows.map(r => r[2])).size])),
+  printSection(2, "สรุปตามแผนก (จำนวนอีเมล)", ["แผนก", ...domains.map(d => "@" + d.domain), "รวม"],
+    depts.map(dp => {
+      const n = d => new Set(d.rows.filter(r => r[2] === dp).map(r => r[0])).size;
+      return [dp, ...domains.map(n), domains.reduce((s, d) => s + n(d), 0)];
+    })),
+  printNote("หมายเหตุ: 3 เครื่องยังไม่ได้กรอกชื่อ-นามสกุล รายงานใช้ชื่อเล่นแทน (มีวงเล็บ \"ชื่อเล่น\") หรือ \"ยังไม่ระบุ\" ถ้าไม่มีชื่อเล่น"))];
+
+for (const d of domains) {
+  pages.push(h("section", { class: "print-page print-wide" },
+    printHead("อีเมล @" + d.domain, SUB, PRINTED),
+    printStats([["อีเมล", d.rows.length], ["เครื่อง", new Set(d.rows.map(r => r[4])).size], ["แผนก", new Set(d.rows.map(r => r[2])).size]]),
+    printSection(1, "รายการอีเมล", EMAIL_HEAD, d.rows)));
+}
+
+pages.push(h("section", { class: "print-page print-wide" },
+  printHead("เครื่องที่ไม่มีข้อมูลอีเมลในรายงานนี้", SUB, PRINTED),
+  printStats([["ยังไม่มีข้อมูล/ยังล็อค", 8], ["สแกนแล้วไม่พบอีเมล", 4], ["รวม", 12]]),
+  printSection(1, "รายการเครื่อง", ["ชื่อเครื่อง", "ซีเรียล", "ผู้ใช้", "แผนก", "เหตุผล"],
+    Array.from({ length: 12 }, (_, i) => [
+      `PC-MISS-${String(i + 1).padStart(3, "0")}`, `SN-2026-${3000 + i}`, OWNERS[i % OWNERS.length],
+      DEPTS[i % DEPTS.length], i % 3 ? "ข้อมูลยังล็อค" : "สแกนแล้ว ไม่พบอีเมล",
+    ]))));
+
+document.getElementById("printReport").append(...pages);
+</script>
+</body>
+</html>

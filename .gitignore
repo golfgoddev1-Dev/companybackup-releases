@@ -1,0 +1,5 @@
+.vercel
+node_modules/
+# Print samples are build output, not source: regenerate with the command in the test/ comment.
+test/*.pdf
+test/*.txt

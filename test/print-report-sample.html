@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<title>ตัวอย่างรายงานลิขสิทธิ์ (ข้อมูลสมมติ)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Print harness for printLicenses(): the report parts come from ../report.js (the same module
+     app.js uses), so this sample cannot drift from the real report. Made-up data only.
+     ES modules do not load from file://, so serve the dashboard folder and open this page over HTTP:
+       python -m http.server 8792 --bind 127.0.0.1
+       chrome --headless=new --disable-gpu --no-pdf-header-footer \
+         --print-to-pdf=out.pdf http://127.0.0.1:8792/test/print-report-sample.html -->
+<link rel="stylesheet" href="../fonts.css" />
+<link rel="stylesheet" href="../styles.css" />
+</head>
+<body class="noise">
+<div id="printReport"></div>
+<script type="module">
+import { h, printHead, printStats, printNote, printSection, printMachineList } from "../report.js";
+
+// Row counts come from the URL so both a small report (?win=3&lic=2&app=4) and a long one can be checked.
+const param = (key, fallback) => { const v = new URLSearchParams(location.search).get(key); return v == null ? fallback : Number(v); };
+const PRINTED = new Date(2026, 11, 1, 14, 5);
+const OWNERS = ["สมชาย ใจดี", "ปิยะพร วัฒนกุล", "ธนากร ศรีสุข", "กมลชนก อินทร์ทอง", "วีระชัย พงษ์พันธ์",
+  "ณัฐพล เกษมสุข", "อรทัย บุญมาก", "ชัยวัฒน์ สุขสวัสดิ์", "พิมพ์ชนก แก้วมณี", "อนุชา ทรัพย์เจริญ",
+  "สุนิสา ทองคำ", "ปรีชา วงศ์ภักดี", "รัตนา ศรีสมบัติ", "ทวีศักดิ์ นาคทอง", "มณีรัตน์ ใจงาม"];
+const owner = i => OWNERS[i % OWNERS.length];
+const host = (prefix, i) => `${prefix}-${String(i + 1).padStart(3, "0")}`;
+
+// 1) Windows out of support: a long table that breaks across pages.
+const winRows = Array.from({ length: param("win", 48) }, (_, i) => [
+  host("PC-WIN", i), owner(i), i % 5 === 0 ? "Microsoft Windows 11 Pro" : "Microsoft Windows 10 Pro",
+  i % 5 === 0
+    ? "Windows 11 รุ่นเก่า (build 22631) หมดซัพพอร์ต ควรอัปเดตเป็น 24H2 ขึ้นไป"
+    : "Windows 10 หมดซัพพอร์ตแล้ว (14 ต.ค. 2568) ควรอัปเกรดเป็น Windows 11",
+]);
+
+// 2) Licence problems.
+const licRows = Array.from({ length: param("lic", 34) }, (_, i) => [
+  host("PC-LIC", i), owner(i + 3),
+  i % 2
+    ? "Microsoft Office Word: ไม่มีลิขสิทธิ์ · Adobe Acrobat Reader: ไม่มีลิขสิทธิ์"
+    : "Microsoft Office Professional Plus 2019: ไม่มีลิขสิทธิ์",
+]);
+
+// 3) Apps still to verify: each has some machines confirmed unlicensed and some still unchecked.
+const APPS = ["AutoCAD 2024", "Microsoft Visio Professional 2021", "Adobe Photoshop 2024", "SketchUp Pro 2023",
+  "Microsoft Project Professional 2021", "CorelDRAW Graphics Suite 2024", "Zoom Workplace", "TeamViewer 15",
+  "WinRAR 7", "Adobe Illustrator 2024", "V-Ray for SketchUp", "MATLAB R2024a", "SPSS Statistics 29",
+  "Microsoft Office LTSC 2021", "Acrobat Pro DC", "Bluebeam Revu 21", "Navisworks Manage 2024",
+  "Revit 2024", "3ds Max 2024", "Lumion 2023"];
+const machine = (i, k) => ({ owner: owner(i + k), hostname: host("PC-APP", i * 6 + k) });
+const appRows = Array.from({ length: param("app", 40) }, (_, i) => {
+  const unlicensed = Array.from({ length: i % 3 }, (_, k) => machine(i, k));
+  const unchecked = Array.from({ length: 2 + (i % 5) }, (_, k) => machine(i, k + 3));
+  return [`${APPS[i % APPS.length]} ${i < APPS.length ? "" : "v" + (2 + (i % 4))}`.trim(),
+    i % 4 === 0 ? "Autodesk" : i % 4 === 1 ? "Adobe Inc." : i % 4 === 2 ? "Microsoft Corporation" : "-",
+    printMachineList(unlicensed), printMachineList(unchecked)];
+});
+
+document.getElementById("printReport").append(
+  h("section", { class: "print-page print-wide" },
+    printHead("รายงานลิขสิทธิ์ซอฟต์แวร์ และ Windows ที่หมดซัพพอร์ต",
+      "รายงานจากข้อมูลที่ ITAssetChecker สแกน · ระบบตรวจสอบทรัพย์สินไอที", PRINTED),
+    printStats([["เครื่องที่มีปัญหา", winRows.length + licRows.length],
+      ["Windows หมดซัพพอร์ต", winRows.length], ["โปรแกรมที่ยังต้องตรวจลิขสิทธิ์", appRows.length]]),
+    printNote("ข้อมูลจากเครื่องที่ปลดล็อคได้ 96 จาก 102 เครื่อง · อีก 6 เครื่องยังไม่มีข้อมูลหรือยังล็อคอยู่ จึงไม่ปรากฏในรายงานนี้"),
+    printSection(1, "Windows ที่หมดซัพพอร์ตหรือควรอัปเกรด",
+      ["ชื่อเครื่อง", "เจ้าของเครื่อง", "ระบบปฏิบัติการ", "รายละเอียด"], winRows),
+    printSection(2, "เครื่องที่พบปัญหาลิขสิทธิ์ซอฟต์แวร์",
+      ["ชื่อเครื่อง", "เจ้าของเครื่อง", "รายละเอียด"], licRows),
+    printSection(3, "โปรแกรมที่ยังต้องตรวจสอบลิขสิทธิ์ (ไม่รวมเครื่องที่ยืนยันว่ามีลิขสิทธิ์แล้ว)",
+      ["โปรแกรม", "ผู้พัฒนา", "ยืนยันว่าไม่มีลิขสิทธิ์", "ยังไม่ตรวจ"], appRows)));
+</script>
+</body>
+</html>

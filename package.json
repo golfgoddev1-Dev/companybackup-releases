@@ -1,0 +1,11 @@
+{
+  "name": "fleet-dashboard",
+  "private": true,
+  "type": "module",
+  "description": "Static company fleet dashboard (index.html + ES modules). No build step: the files deploy as they are.",
+  "scripts": {
+    "test": "node test/run-all.mjs",
+    "lint": "node scripts/lint.mjs",
+    "check": "npm run lint && npm test"
+  }
+}

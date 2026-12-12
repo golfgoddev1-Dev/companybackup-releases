@@ -1,0 +1,118 @@
+# Company fleet dashboard setup
+
+Live: https://dashboard-ruddy-omega-nxsl0usgf0.vercel.app (Vercel project `golfgoddev1-5456/dashboard`)
+
+Two agents report into one Supabase project:
+- **UsbGuard** (C# version in `src/`) → `usbguard_machines` — USB lock status, plain fields,
+  sent on every change and as a 30 s heartbeat while the watcher runs.
+- **ITAssetChecker** (`D:\Prpgram chack PC&NB\ITAssetChecker`) → `computers` — full
+  inventory, **encrypted on the PC** (new uploads: hybrid RSA+AES-GCM v2, decrypted with the private key file in the browser; older rows: passphrase, see SECURITY-NOTES.md in the ITAssetChecker project).
+
+Agents can only call the `report_usb_status` / `report_computer` functions; they can't
+read or touch the tables. Only the signed-in admin can read.
+
+Both use the same `machine_id`: the BIOS serial, or the Windows MachineGuid when the
+serial is a placeholder like "To be filled by O.E.M." (common on custom-built PCs).
+The logic lives in `MachineId.cs` in both projects and must stay identical.
+
+## 1. Supabase project (already done)
+1. SQL Editor → run `supabase/schema.sql` from the ITAssetChecker project (safe to re-run).
+2. Authentication → Users → the admin account (only account that can read).
+3. URL and publishable key are already in `index.html` and below.
+
+## 2. Passphrase
+One long passphrase, kept in a password manager. Used only to encrypt/decrypt inventory;
+never stored in Supabase. **Lose it and every uploaded scan is unreadable forever.**
+Every machine must use the same one — a row uploaded with another passphrase can't be
+opened in the dashboard.
+
+## 3. Each machine running UsbGuard
+Copy the `release-web` folder to the PC, run `UsbGuard.Gui.exe` as administrator, turn
+protection on. That's all — the dashboard URL/key are built in (`StatusReporter.cs`).
+
+Optional overrides in `HKLM\SOFTWARE\USBSecurityManager` (admin PowerShell):
+- another project: set `SupabaseUrl` and `SupabaseAnonKey`
+- reporting off: `Set-ItemProperty 'HKLM:\SOFTWARE\USBSecurityManager' -Name SupabaseUrl -Value ''`
+
+Reporting never slows down USB blocking (it runs in the
+background) and works on Windows 7 (TLS 1.2 is forced). When protection is turned
+off the watcher sends a final "Unlocked" and stops — the dashboard shows a hollow dot.
+
+Dashboard dot: green = reporting, grey = no heartbeat for 90 s while protection is on
+(PC off or offline), hollow = protection off.
+
+## 4. Each machine running ITAssetChecker
+Use the build in `publish-web\`. Keep `config.json` next to `ITAssetChecker.exe`:
+
+```json
+{
+  "SupabaseUrl": "https://ukcoazbbhuvvdmvoigmf.supabase.co",
+  "SupabaseAnonKey": "sb_publishable_SZbV44TuCOg8Op467zCDlg_Oaepg-U2",
+  "EncryptionPassphrase": "the passphrase from step 2"
+}
+```
+
+If the passphrase contains `"` or `\`, write them as `\"` and `\\`. The upload button
+says exactly what's wrong (file missing / not valid JSON / which value is empty).
+Scan → **Upload to Web**.
+
+Self-test (no UI): `ITAssetChecker.exe --selftest report.txt` — exit code = failures.
+
+## Machine owner
+Stored in `machine_info` (plain text, so owners show without the passphrase). Two ways in:
+- Dashboard → open a machine → owner box → บันทึก (records who changed it and when)
+- ITAssetChecker → Upload to Web asks "who uses this PC" (pre-filled with the logged-in
+  Windows user). Empty = keep the owner already set on the web.
+
+## 5. Dashboard
+Sign in with the admin account. To view inventory, type the passphrase at sign-in or
+in **Unlock** (top right) — it's checked against the data right away, kept in memory
+only, so a page reload needs Unlock again.
+
+Files (no build step; the browser loads them as they are):
+- `index.html` — layout + Content-Security-Policy
+- `app.js` — fleet console: state, poll, filters, drawer, unlock, export/import
+- `print-pages.js` — the three PDF reports (check-up, emails, licences)
+- `icons.js` — the inline icon map used by `app.js`
+- `config.js` — Supabase URL/key, passphrase KDF constants, idle timeout (one copy for both pages)
+- page logic in small modules: `checkup.js`, `emails.js`, `health.js`, `history.js`, `licenses.js`,
+  `scan.js`, `report.js` (print building blocks), `xlsx.js` (Excel write/read), `import.js`, `crypto-v2.js`
+- `backup.html` + `backup.js` + `backup.css` — the backup page; `backup-warn.js` holds its pure helpers
+- `scene3d.js` — procedural 3D laptop; `styles.css` — the visual system for both pages
+- `vendor/` — three.js r187, served locally on purpose
+
+Redeploy after editing: `cd web/dashboard` then `npx vercel --prod`.
+If you upgrade supabase-js, update both the pinned version and the `integrity` hash.
+Caching: `vercel.json` pins every file to `public, max-age=0, must-revalidate`, so the
+browser checks the ETag on each load (304 when unchanged) and edits appear on a normal
+reload. Do not add `?v=` to CSS/JS URLs.
+Local preview: `py -3 serve.py 8123` → http://127.0.0.1:8123/ (sends `no-cache`, so
+CSS/JS are revalidated on every load; the plain `python -m http.server` caches heuristically).
+`window.__fleet` (client/state) is exposed on localhost only, so the Supabase client can
+be mocked.
+
+## Excel export
+"ส่งออก Excel" (toolbar: pick machines / all; or one machine from its detail panel).
+One .xlsx per machine named after its owner (`<owner>.xlsx`; `<owner>_<computer>.xlsx` when
+that owner has several machines in the export; `ไม่ระบุเจ้าของ_<computer>.xlsx` when no owner
+is set); several machines -> one .zip.
+Built in the browser from the decrypted inventory (needs Unlock) — nothing is sent anywhere.
+`xlsx.js` is a line-by-line port of ITAssetChecker's `Export/ExcelExporter.cs`; verified
+16/16 parts byte-identical and opened in Excel. **If you change ExcelExporter.cs, change
+xlsx.js the same way.**
+
+## How the dashboard loads data
+- Every 15 s (only while the tab is visible, never two polls at once): three queries with
+  explicit columns — no `select=*`, no encrypted payloads. ~0.25 KB per machine.
+- Encrypted inventory: fetched only while unlocked, only for machines whose `updated_at`
+  changed, 40 ids per request (`machine_id=in.(...)`), then cached in memory.
+- Measured with 300 mock machines: 13.6 MB → 77 KB per poll; typing in search 428 ms →
+  6 ms; unlocking 280 machines no longer freezes the page.
+- Keep it that way: add new list columns to `LIST_COLUMNS` in `app.js` (backup page: `PC_COLUMNS`
+  in `backup-warn.js`), never `select("*")`. `npm run lint` fails on `select("*")`.
+
+## Tests
+- Dashboard: `npm test` (runs every `test/test-*.mjs`, no install needed; `npm run lint` checks
+  syntax, broken relative imports, `select("*")` and leftover `console.log`)
+- UsbGuard: `dotnet test src/UsbGuard.sln -c Release`
+- ITAssetChecker: `--selftest` above

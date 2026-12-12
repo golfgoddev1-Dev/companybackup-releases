@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<title>Backup — สำรองข้อมูลเครื่องบริษัท</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="color-scheme" content="dark" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://ukcoazbbhuvvdmvoigmf.supabase.co wss://ukcoazbbhuvvdmvoigmf.supabase.co; base-uri 'none'; form-action 'none'; object-src 'none'" />
+<link rel="stylesheet" href="fonts.css" />
+<link rel="stylesheet" href="styles.css" />
+<link rel="stylesheet" href="backup.css" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"
+        integrity="sha384-A97u3Qnt9GZHURO9YJZRe7VQgGUeFzcv6I1oIGnUTxQrCxnpQMwR0/G8F2zt9abZ"
+        crossorigin="anonymous"></script>
+<script type="module" src="backup.js"></script>
+</head>
+<body>
+<main class="bk">
+  <header class="bk-head">
+    <div class="bk-brand">
+      <span class="logo-mark small" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+      </span>
+      <div>
+        <h1>สำรองข้อมูลเครื่องบริษัท</h1>
+        <span class="sub">CompanyBackup · สั่งงาน ตารางเวลา และอัปเดตโปรแกรม</span>
+      </div>
+    </div>
+    <div class="bk-head-r">
+      <a class="btn small ghost" href="index.html">กลับหน้า Fleet</a>
+      <button id="signOut" class="btn small ghost hidden" type="button">ออกจากระบบ</button>
+    </div>
+  </header>
+
+  <div id="banner" class="bk-banner hidden" role="status"></div>
+
+  <!-- ===================== auth ===================== -->
+  <section id="loginView" class="card bk-narrow hidden">
+    <h2>เข้าสู่ระบบ</h2>
+    <p class="bk-sub">ใช้บัญชีผู้ดูแลระบบเดียวกับหน้า Fleet</p>
+    <label>อีเมล<input id="email" class="input" type="email" autocomplete="username" /></label>
+    <label>รหัสผ่าน<input id="password" class="input" type="password" autocomplete="current-password" /></label>
+    <button id="loginBtn" class="btn primary bk-block" type="button">เข้าสู่ระบบ</button>
+  </section>
+
+  <section id="mfaView" class="card bk-narrow hidden">
+    <h2 id="mfaTitle">ยืนยันตัวตน 2 ขั้น</h2>
+    <p class="bk-sub">กรอกรหัส 6 หลักจากแอป Authenticator</p>
+    <div id="mfaEnroll" class="bk-mfa hidden">
+      <p class="muted">สแกน QR ด้วยแอป Authenticator (เช่น Google Authenticator) ครั้งเดียว แล้วกรอกรหัส 6 หลัก</p>
+      <div class="bk-qr"><img id="mfaQr" alt="QR" width="180" height="180" /></div>
+      <p class="muted">หรือกรอกคีย์เอง: <code id="mfaSecret"></code></p>
+    </div>
+    <label>รหัส 6 หลัก<input id="mfaCode" class="input" inputmode="numeric" maxlength="6" autocomplete="one-time-code" /></label>
+    <button id="mfaBtn" class="btn primary bk-block" type="button">ยืนยัน</button>
+  </section>
+
+  <!-- ===================== app ===================== -->
+  <section id="appView" class="hidden">
+    <div class="bk-actions" role="toolbar" aria-label="งานสำรองข้อมูล">
+      <button id="btnBackup" class="btn primary" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 19h16"/></svg>
+        สำรองข้อมูลเครื่องที่เลือก
+      </button>
+      <button id="btnSchedule" class="btn" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
+        ตั้งตารางเวลา
+      </button>
+      <button id="btnUpdate" class="btn" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 4v5h-5"/></svg>
+        อัปเดตโปรแกรม
+      </button>
+      <button id="btnEnroll" class="btn" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+        เพิ่มเครื่องใหม่
+      </button>
+      <button id="btnRefresh" class="btn ghost" type="button">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6"/><path d="M20 4v7h-7"/></svg>
+        รีเฟรช
+      </button>
+    </div>
+
+    <div id="overview" class="bk-stats"></div>
+
+    <div id="histCard" class="card hidden">
+      <h2>ประวัติงานของ <span id="histName"></span></h2>
+      <div class="table-wrap"><table id="histTable"></table></div>
+      <p class="muted">แสดงเฉพาะงานที่สั่งจากหน้าเว็บ (20 รายการล่าสุด) งานตามตารางเวลาที่รันในเครื่องดูได้ที่ tray ของเครื่องนั้น</p>
+      <div class="bk-bar bk-bar-end"><button id="histClose" class="btn ghost" type="button">ปิด</button></div>
+    </div>
+
+    <div class="card">
+      <h2>เครื่องคอมพิวเตอร์</h2>
+      <div id="pcWarnBanner" class="bk-banner bad hidden" role="status"></div>
+      <details class="bk-settings">
+        <summary>เงื่อนไขแจ้งเตือน</summary>
+        <div class="bk-inline-fields">
+          <label class="inline">ไม่สำรองข้อมูลเกิน (วัน)<input id="warnStaleDays" class="bk-num" type="number" min="1" max="365" /></label>
+          <label class="inline">ออฟไลน์เกิน (วัน)<input id="warnOfflineDays" class="bk-num" type="number" min="1" max="365" /></label>
+          <label class="inline">ไม่คัดลอกไปไดรฟ์นอกเกิน (วัน)<input id="warnExternalDays" class="bk-num" type="number" min="1" max="365" /></label>
+        </div>
+      </details>
+      <div class="bk-filters">
+        <div class="bk-field">
+          <label for="grpFilter">กลุ่ม</label>
+          <select id="grpFilter"><option value="">— ทั้งหมด —</option></select>
+        </div>
+        <div class="bk-field">
+          <label for="grpMoveName">ย้ายเครื่องที่เลือกไปกลุ่ม</label>
+          <div class="bk-field-row">
+            <input id="grpMoveName" placeholder="ชื่อกลุ่ม (เว้นว่าง = เอาออกจากกลุ่ม)" />
+            <button id="grpMoveBtn" class="btn small" type="button">ย้ายเข้ากลุ่ม</button>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap"><table id="pcTable"></table></div>
+    </div>
+
+    <div id="browser" class="card hidden">
+      <h2>ไฟล์ของ <span id="brName"></span></h2>
+      <div class="bk-bar">
+        <code id="brPath"></code>
+        <button id="brUp" class="btn small" type="button">ขึ้น 1 ระดับ</button>
+        <label class="inline"><input id="brAll" type="checkbox" /> แสดงโฟลเดอร์ระบบทั้งหมด</label>
+      </div>
+      <p id="brStatus" class="muted"></p>
+      <div class="table-wrap"><table id="brTable"></table></div>
+      <div class="bk-bar">
+        <button id="brPrev" class="btn small" type="button">ก่อนหน้า</button>
+        <button id="brNext" class="btn small" type="button">ถัดไป</button>
+        <button id="brClose" class="btn small ghost bk-push" type="button">ปิด</button>
+      </div>
+      <p class="muted">แสดงเฉพาะชื่อ ขนาด และวันที่ เนื้อหาไฟล์ไม่ถูกส่งออกจากเครื่อง และรายการจะถูกลบอัตโนมัติภายใน 1 ชั่วโมง</p>
+    </div>
+
+    <div class="card">
+      <h2>งานล่าสุด</h2>
+      <div class="table-wrap"><table id="jobTable"></table></div>
+    </div>
+
+    <div class="card">
+      <h2>บันทึกกิจกรรม</h2>
+      <div class="bk-filters">
+        <div class="bk-field">
+          <label for="auditPcFilter">เครื่อง</label>
+          <select id="auditPcFilter"><option value="">— ทั้งหมด —</option></select>
+        </div>
+        <button id="auditRefresh" class="btn small" type="button">โหลด</button>
+      </div>
+      <div class="table-wrap"><table id="auditTable"></table></div>
+      <p class="muted">100 รายการล่าสุด ไม่รีเฟรชอัตโนมัติ กดโหลดใหม่เพื่อดูรายการล่าสุด</p>
+    </div>
+  </section>
+
+  <!-- ===================== schedule dialog ===================== -->
+  <div id="scheduleModal" class="bk-modal hidden">
+    <section id="scheduleDlg" class="card bk-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="schTitle">
+      <div class="bk-dialog-head">
+        <h2 id="schTitle">ตั้งตารางเวลา <span id="schCount"></span></h2>
+        <button class="close" type="button" data-close="scheduleDlg" aria-label="ปิด">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <div class="bk-form-grid">
+        <label class="inline bk-span"><input id="schEnabled" type="checkbox" /> เปิดใช้ตารางเวลา</label>
+        <label>ความถี่<select id="schFreq"><option value="daily">ทุกวัน</option><option value="weekly">รายสัปดาห์</option><option value="monthly">รายเดือน</option><option value="yearly">รายปี</option></select></label>
+        <label>เวลา<input id="schTime" type="time" value="02:00" /></label>
+        <div id="schDaysWrap" class="bk-field bk-span">
+          <span>วัน (รายสัปดาห์)</span>
+          <div id="schDays" class="inline"></div>
+        </div>
+        <label id="schDomWrap">วันที่ของเดือน<input id="schDom" type="number" min="1" max="31" value="1" /></label>
+        <label id="schMonthWrap">เดือน<select id="schMonth"></select></label>
+        <label>เก็บประวัติ (วัน, 0 = ไม่จำกัด)<input id="schRet" type="number" min="0" max="36500" value="90" /></label>
+        <label class="inline bk-span"><input id="schVss" type="checkbox" /> ใช้ VSS (อ่านไฟล์ที่เปิดค้างอยู่)</label>
+      </div>
+      <p class="muted">แก้ได้เฉพาะตารางเวลา ระยะเก็บประวัติ และ VSS เท่านั้น โฟลเดอร์ต้นทางและปลายทางแก้จากหน้าเว็บไม่ได้</p>
+      <div class="bk-divider"></div>
+      <label>Preset ตารางเวลา<select id="schPreset"><option value="">— ไม่ใช้ preset —</option></select></label>
+      <div class="bk-bar">
+        <button id="schPresetApply" class="btn small" type="button">ใช้ preset ที่เลือก</button>
+        <button id="schPresetSave" class="btn small ghost" type="button">บันทึกค่าปัจจุบันเป็น preset…</button>
+        <button id="schPresetDelete" class="btn small ghost" type="button">ลบ preset ที่เลือก</button>
+      </div>
+      <div class="bk-bar bk-bar-end">
+        <button id="schSave" class="btn primary" type="button">ส่งไปยังเครื่องที่เลือก</button>
+        <button id="schCancel" class="btn ghost" type="button">ยกเลิก</button>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===================== update dialog ===================== -->
+  <div id="updateModal" class="bk-modal hidden">
+    <section id="updateDlg" class="card bk-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="upTitle">
+      <div class="bk-dialog-head">
+        <h2 id="upTitle">อัปเดตโปรแกรม CompanyBackup</h2>
+        <button class="close" type="button" data-close="updateDlg" aria-label="ปิด">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <label>เวอร์ชันที่จะติดตั้ง<select id="upVersion"></select></label>
+      <p class="muted">เครื่องจะดาวน์โหลดไฟล์เอง ตรวจ SHA-256 และลายเซ็นกับกุญแจที่ฝังในโปรแกรม ถ้าไม่ตรงจะไม่ติดตั้ง ถ้าติดตั้งแล้วเปิดไม่ขึ้นจะย้อนกลับเวอร์ชันเดิมให้อัตโนมัติ เครื่องที่กำลังสำรองข้อมูลอยู่จะไม่อัปเดตจนกว่างานจะเสร็จ</p>
+      <div class="bk-bar bk-bar-end"><button id="upSend" class="btn primary" type="button">อัปเดตเครื่องที่เลือก <span id="upCount"></span></button></div>
+      <details class="bk-settings">
+        <summary>เผยแพร่เวอร์ชันใหม่ (ไฟล์อยู่บน GitHub Releases)</summary>
+        <p class="muted">บนเครื่อง admin รัน <code>release.ps1 -Version 1.2.0</code> (ในโฟลเดอร์โปรเจ็ค) แล้วสร้าง GitHub Release ตามคำสั่ง <code>gh release create</code> ที่สคริปต์แสดง จากนั้นเลือกไฟล์ .exe และ .sig จาก <code>dist\release</code> มาที่นี่พร้อมกัน หน้าเว็บจะตรวจลายเซ็นแล้วบันทึกเฉพาะเวอร์ชัน ลิงก์ GitHub ค่า SHA-256 และลายเซ็น (ไม่อัปโหลดไฟล์ขึ้น Supabase) เวอร์ชันที่เผยแพร่แล้วแก้หรือลบไม่ได้</p>
+        <label>ไฟล์ติดตั้ง (.exe) + ลายเซ็น (.sig) เลือกพร้อมกัน<input id="upFiles" type="file" accept=".exe,.sig" multiple /></label>
+        <label>หมายเหตุ (ไม่บังคับ)<input id="upNote" maxlength="200" /></label>
+        <button id="upPublish" class="btn" type="button">ตรวจลายเซ็นแล้วเผยแพร่</button>
+      </details>
+      <div class="bk-bar bk-bar-end"><button id="upClose" class="btn ghost" type="button">ปิด</button></div>
+    </section>
+  </div>
+
+  <!-- ===================== enroll dialog ===================== -->
+  <div id="enrollModal" class="bk-modal hidden">
+    <section id="enrollDlg" class="card bk-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="enTitle">
+      <div class="bk-dialog-head">
+        <h2 id="enTitle">เพิ่มเครื่องใหม่</h2>
+        <button class="close" type="button" data-close="enrollDlg" aria-label="ปิด">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+      <p class="muted">เลือกเครื่องจากระบบ USB Guard / IT Asset ที่มีอยู่แล้ว ชื่อเจ้าของเครื่องจะถูกใช้เป็นชื่อเครื่องนี้ในหน้า backup เสมอ</p>
+      <div id="enPickWrap">
+        <label>ค้นหาเครื่อง (ชื่อเจ้าของ หรือ hostname)<input id="enSearch" placeholder="พิมพ์เพื่อค้นหา…" /></label>
+        <label>เลือกเครื่อง<select id="enPick" size="6"></select></label>
+      </div>
+      <label class="inline"><input id="enManualToggle" type="checkbox" /> เครื่องนี้ยังไม่มีข้อมูลในระบบ (พิมพ์ชื่อเอง)</label>
+      <label id="enManualWrap" class="hidden">ชื่อเครื่อง (จะใช้ชื่อนี้เสมอ)<input id="enLabel" maxlength="100" /></label>
+      <div class="bk-bar"><button id="enMake" class="btn primary" type="button">สร้างรหัส (ใช้ได้ครั้งเดียว 60 นาที)</button></div>
+      <div id="enOut" class="bk-out hidden">
+        <p>รหัส: <code id="enCode"></code></p>
+        <p>รันบนเครื่องนั้นแบบ Administrator แล้ว restart service CompanyBackup:</p>
+        <pre id="enCmd"></pre>
+        <p class="muted">รหัสนี้แสดงครั้งเดียว ปิดหน้านี้แล้วดูซ้ำไม่ได้</p>
+      </div>
+      <div class="bk-bar bk-bar-end"><button id="enClose" class="btn ghost" type="button">ปิด</button></div>
+    </section>
+  </div>
+</main>
+</body>
+</html>

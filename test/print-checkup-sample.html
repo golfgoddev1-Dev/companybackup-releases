@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8" />
+<title>ตัวอย่างใบนัดตรวจเช็ค (ข้อมูลสมมติ)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- Print harness for printCheckup(): the report parts come from ../report.js (the same module
+     app.js uses), so this sample cannot drift from the real report. Made-up data only.
+     ES modules do not load from file://, so serve the dashboard folder and open this page over HTTP:
+       python -m http.server 8792 --bind 127.0.0.1
+       chrome --headless=new --disable-gpu --no-pdf-header-footer \
+         --print-to-pdf=out.pdf http://127.0.0.1:8792/test/print-checkup-sample.html -->
+<link rel="stylesheet" href="../fonts.css" />
+<link rel="stylesheet" href="../styles.css" />
+</head>
+<body class="noise">
+<div id="printReport"></div>
+<script type="module">
+import { h, printHead, printStats, printNote, printSection } from "../report.js";
+import { thaiDate } from "../checkup.js";
+
+const PRINTED = new Date(2026, 11, 1, 14, 5);
+const OWNERS = ["สมชาย ใจดี", "ปิยะพร วัฒนกุล", "ธนากร ศรีสุข", "กมลชนก อินทร์ทอง", "วีระชัย พงษ์พันธ์",
+  "ณัฐพล เกษมสุข", "อรทัย บุญมาก", "ชัยวัฒน์ สุขสวัสดิ์", "พิมพ์ชนก แก้วมณี", "อนุชา ทรัพย์เจริญ"];
+
+// A visit day runs 09:00-16:30, so a full day is at most 15 slots of 30 minutes.
+const machineAt = (i, startMin) => {
+  const min = startMin + i * 30;
+  const today = `${1 + (i % 28)} พ.ย. 2569`;
+  return {
+    time: `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")} น.`,
+    owner: OWNERS[i % OWNERS.length],
+    host: `PC-CHK-${String(i + 1).padStart(3, "0")}`,
+    serial: `SN-2026-${1000 + i}`,
+    lastScan: i % 4 === 0 ? "ยังไม่เคยสแกน" : today,
+  };
+};
+const visit = (date, count, startMin) => {
+  const items = Array.from({ length: count }, (_, i) => machineAt(i, startMin));
+  return h("section", { class: "print-page print-wide" },
+    printHead("ใบนัดเข้าตรวจเช็คคอมพิวเตอร์", "รายงานจากระบบตรวจสอบทรัพย์สินไอที", PRINTED, thaiDate(date)),
+    printStats([["เครื่องในนัดนี้", items.length],
+      ["เวลาเข้าตรวจ", `${items[0].time} – ${items.at(-1).time}`], ["เวลาต่อเครื่อง", "30 นาที"]]),
+    printNote("ลำดับเวลาในตารางคือลำดับที่ผู้ตรวจจะเข้าตรวจ · กรุณาเปิดเครื่องและอยู่ที่เครื่องตามเวลานัด"),
+    printSection(1, "รายการเครื่องที่นัดตรวจ",
+      ["เวลาเข้าตรวจ", "ชื่อเจ้าของเครื่อง", "ชื่อเครื่อง", "ซีเรียล", "สแกนล่าสุด", "ลงชื่อเจ้าของเครื่อง"],
+      items.map(m => [m.time, m.owner, m.host, m.serial, m.lastScan, h("span", { class: "print-sign-space" })])),
+    h("div", { class: "print-sign" },
+      h("div", null, "ลงชื่อ ................................................ ผู้ตรวจเช็ค"),
+      h("div", null, "วันที่ ......../......../........")));
+};
+
+document.getElementById("printReport").append(
+  visit(new Date(2026, 11, 7, 9, 0), 6, 9 * 60),
+  visit(new Date(2026, 11, 8, 9, 0), 14, 9 * 60),
+  visit(new Date(2026, 11, 9, 9, 0), 15, 9 * 60)
+);
+</script>
+</body>
+</html>
