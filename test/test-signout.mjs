@@ -43,14 +43,15 @@ for (const path of MODULES) {
 }
 assert.deepEqual(offenders, [], `app.js uses names that only exist inside a page module: ${offenders.join(", ")}`);
 
-// The sign-out handler clears the card cache through the fleet page, not through a private name.
-assert.match(app, /fleet\.clearCards\(\)/, "sign-out clears the fleet card cache via clearCards()");
-assert.doesNotMatch(app, /\bcardCache\b/, "app.js does not touch the fleet-internal cardCache");
-
-// Everything sign-out touches must still be wired: the handler also resets check-up state and closes
-// the drawer, both of which moved into modules.
-for (const call of ["checkupPage.reset()", "closeDrawer()", "fleet.clearCards()"]) {
-  assert.ok(app.includes(call), `sign-out still calls ${call}`);
+// Everything sign-out touches must be wired in the handler itself: the card cache and the history
+// cache (both now live inside modules), check-up state, the key and the decrypted inventory.
+const start = app.indexOf('$("#signOut").addEventListener');
+assert.ok(start > -1, "app.js has the sign-out handler");
+const signOut = app.slice(start, app.indexOf("\n});", start));
+for (const call of ["fleet.clearCards()", "drawerPage.clearHistory()", "closeDrawer()", "checkupPage.reset()",
+  "state.key = null", "state.inv.clear()"]) {
+  assert.ok(signOut.includes(call), `sign-out calls ${call}`);
 }
+assert.doesNotMatch(app, /\bcardCache\b/, "app.js does not touch the fleet-internal cardCache");
 
 console.log("test-signout: sign-out wiring is safe");

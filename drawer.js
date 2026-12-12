@@ -355,5 +355,7 @@ function renderTable(rows, { searchable = true } = {}) {
   function clearHistory() { histCache.clear(); }
 
   // renderTable is also used by the USB page, which still lives in app.js.
-  return { openDrawer, closeDrawer, current, renderDrawer, clearHistory, renderTable };
+  // historySize is test-only (test/harness-driver.js): it lets the browser check see that the
+  // decrypted history is really gone after sign-out, which the DOM cannot show.
+  return { openDrawer, closeDrawer, current, renderDrawer, clearHistory, historySize: () => histCache.size, renderTable };
 }

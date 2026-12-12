@@ -892,6 +892,7 @@ $("#signOut").addEventListener("click", async () => {
   state.timers.forEach(clearInterval);
   state.timers = [];
   closeDrawer();
+  drawerPage.clearHistory(); // decrypted change history, cached in drawer.js
   state.key = null; state.inv.clear(); state.sig = null; checkupPage.reset();
   fleet.clearCards();
   heroScene?.dispose(); heroScene = null;
@@ -947,7 +948,7 @@ document.addEventListener("click", e => {
   if (!ap.classList.contains("hidden") && e.target.isConnected && !ap.contains(e.target) && !$("#alertBtn").contains(e.target)) ap.classList.add("hidden");
 });
 
-if (["localhost", "127.0.0.1"].includes(location.hostname)) window.__fleet = { client, state, refresh }; // test hook, local only
+if (["localhost", "127.0.0.1"].includes(location.hostname)) window.__fleet = { client, state, refresh, historySize: drawerPage.historySize }; // test hook, local only
 
 const { data } = await client.auth.getSession();
 if (data.session) showApp(); else showLogin();

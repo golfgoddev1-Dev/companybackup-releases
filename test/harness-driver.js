@@ -56,6 +56,11 @@
     if (hwTab) hwTab.click();
     await wait(200);
     check("drawer: hardware tab renders the inventory", /OptiPlex 7090/.test(text("#dBody")), text("#dBody").slice(0, 60));
+    const histTab = [...document.querySelectorAll("#dTabs .tab")].find((b) => b.dataset.key === "history");
+    if (histTab) histTab.click();
+    await wait(500);
+    check("drawer: history pane rendered", /ยังไม่พบการเปลี่ยนแปลง/.test(text("#dBody")), text("#dBody").slice(0, 60));
+    check("drawer: history cache holds one machine", fleet.historySize() === 1, fleet.historySize());
     $("#drawerClose").click();
     await wait(300);
 
@@ -113,12 +118,37 @@
     check("usb: empty hint hidden", $("#usbEmpty").classList.contains("hidden"), $("#usbEmpty").className);
     check("usb: machine without an allow-list says so", /ยังไม่ได้ส่งรายการอนุญาต/.test(text("#usbList")), "");
 
+    // ---- relock (the menu on the lock chip) also drops the decrypted history
+    $("#lockChip").click();
+    await wait(300);
+    const relockBtn = [...document.querySelectorAll("#unlockPop .btn")].find((b) => /ล็อคอีกครั้ง/.test(b.textContent));
+    check("relock: menu offers the re-lock button", !!relockBtn);
+    check("relock: cache holds history before", fleet.historySize() === 1, fleet.historySize());
+    if (relockBtn) relockBtn.click();
+    await wait(400);
+    check("relock: drawer history cache is empty", fleet.historySize() === 0, fleet.historySize());
+    check("relock: key is dropped", !fleet.state.key);
+
+    // Fill the cache again, so the sign-out check below cannot pass on an empty cache.
+    fleet.state.key = { legacy: null, priv: null };
+    const card2 = [...$("#grid").children].find((c) => /PC-ACCOUNT-01/.test(c.textContent));
+    if (card2) card2.click();
+    await wait(400);
+    const histTab2 = [...document.querySelectorAll("#dTabs .tab")].find((b) => b.dataset.key === "history");
+    if (histTab2) histTab2.click();
+    await wait(500);
+    $("#drawerClose").click();
+    await wait(300);
+
     // ---- sign out (known risk: cardCache lives inside pages/fleet.js now)
     const errBefore = errors.length;
+    const histBefore = fleet.historySize();
     $("#signOut").click();
     await wait(600);
     check("sign-out: no JS error", errors.length === errBefore, errors.slice(errBefore).join(" | "));
     check("sign-out: back on the login screen", $("#loginView") && !$("#loginView").classList.contains("hidden"), $("#loginView") && $("#loginView").className);
+    check("sign-out: had cached history before", histBefore > 0, histBefore);
+    check("sign-out: drawer history cache is empty", fleet.historySize() === 0, fleet.historySize());
 
     finish();
   }
