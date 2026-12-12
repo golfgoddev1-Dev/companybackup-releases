@@ -101,7 +101,18 @@ const MEASURE = `
       const r = el.getBoundingClientRect();
       return r.width > 0 && (r.right > br.right + 1 || r.left < br.left - 1 || el.scrollWidth > el.clientWidth + 1);
     }).map((el) => el.tagName.toLowerCase() + (el.className ? "." + String(el.className).split(" ")[0] : ""));
-    done({ width: Math.round(br.width), rows: box.querySelectorAll("tr").length, count: bad.length, bad: bad.slice(0, 3) });
+    // A page is 186mm of content (A4 landscape 210mm minus 2 x 12mm), so a row taller than that has
+    // to be cut in two. The other two answers say the CSS still keeps rows whole and repeats headers.
+    const PAGE_H = 703;
+    const rows = [...box.querySelectorAll("tr")];
+    const split = rows.filter((tr) => tr.getBoundingClientRect().height > PAGE_H)
+      .map((tr) => [...tr.children].slice(0, 2).map((c) => c.textContent.trim()).join(" ") || "header row");
+    done({
+      width: Math.round(br.width), rows: rows.length, count: bad.length, bad: bad.slice(0, 3),
+      split: split.length, splitRows: split.slice(0, 3),
+      headsRepeat: [...box.querySelectorAll("thead")].every((t) => getComputedStyle(t).display === "table-header-group"),
+      rowsWhole: rows.every((tr) => getComputedStyle(tr).breakInside === "avoid"),
+    });
   } catch (e) { done({ error: String((e && e.message) || e) }); }
 })();`;
 
@@ -128,6 +139,12 @@ for (const s of SAMPLES) {
   check(`sample ${s.name}: print fits the page (${printed && printed.width ? `${printed.width}px wide, ${printed.rows} rows` : "no measurement"})`,
     !!printed && printed.count === 0,
     !printed ? "the measuring script did not answer" : printed.error || (printed.count ? `${printed.bad.join(", ")} past the 277mm content box` : ""));
+
+  check(`sample ${s.name}: page breaks keep rows whole`,
+    !!printed && printed.split === 0 && printed.headsRepeat && printed.rowsWhole,
+    !printed ? "the measuring script did not answer" : printed.error || (printed.split ? `${printed.split} row(s) taller than one page, so they are cut: ${printed.splitRows.join(", ")}`
+      : !printed.headsRepeat ? "a table header would not repeat on the next page"
+        : !printed.rowsWhole ? "a row could be cut in half (break-inside is not avoid)" : ""));
 }
 server.close();
 
