@@ -28,7 +28,7 @@ function renderEmails(list) {
   empty.classList.toggle("hidden", shown.length > 0);
   $("#emailsList").replaceChildren(...shown.map(g => {
     const st = groupStats(g);
-    return h("section", { class: "usb-machine glass" },
+    return h("section", { class: "usb-machine glass is-accent" },
       h("div", { class: "checkup-day" }, h("h3", null, "@" + g.domain),
         h("span", { class: "muted" }, `${st.emails} อีเมล · ${st.machines} เครื่อง · ${st.departments} แผนก`)),
       h("div", { class: "table-wrap" }, h("table", null,

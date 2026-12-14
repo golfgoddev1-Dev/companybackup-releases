@@ -50,7 +50,7 @@ function renderLicenses(list) {
     const open = state.openApp === a.key;
     const licensed = a.machines.length - a.open.length;
     const shown = state.showLicensed ? a.machines : a.open;
-    return h("section", { class: "usb-machine glass" },
+    return h("section", { class: "usb-machine glass is-accent" },
       h("button", { class: "checkup-day", type: "button", "aria-expanded": String(open),
         style: { width: "100%", textAlign: "left", background: "none", border: "0", color: "inherit", cursor: "pointer" },
         on: { click: () => { state.openApp = open ? null : a.key; renderLicenses(machines()); } } },
@@ -69,7 +69,7 @@ function renderLicenses(list) {
             m.status !== "unchecked" ? btn("ล้าง", () => saveLicense(m.id, a, null)) : null)))))) : null);
   };
   $("#licensesList").replaceChildren(
-    ...(rows.length ? [h("section", { class: "usb-machine glass" }, head("เครื่องที่มีปัญหา", `${rows.length} เครื่อง`),
+    ...(rows.length ? [h("section", { class: "usb-machine glass is-overdue" }, head("เครื่องที่มีปัญหา", `${rows.length} เครื่อง`),
       tbl(["ชื่อเครื่อง", "เจ้าของ", "ปัญหา"], rows.map(r => h("tr", null, h("td", null, r.m.hostname), h("td", null, r.m.info?.owner_name || "-"),
         h("td", null, h("div", { class: "pills" }, r.issues.map(i => badge(i.label, i.sev))))))))] : []),
     ...(apps.length ? [h("h3", null, "โปรแกรมที่ต้องตรวจลิขสิทธิ์ (กดชื่อโปรแกรมเพื่อดูเครื่องและยืนยัน)"), ...apps.map(appSection)] : []));

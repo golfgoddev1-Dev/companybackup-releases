@@ -1,4 +1,5 @@
 import { createDeviceScene } from "./scene3d.js";
+import { createUsbModel, createCalendarModel, createEnvelopeModel, createLicenseModel } from "./models3d.js";
 import { assetXlsx, zip, templateXlsx } from "./xlsx.js";
 import { isV2, decryptV2, importPrivateKey } from "./crypto-v2.js";
 import { parseImportFile, uploadMachine } from "./import.js";
@@ -21,7 +22,7 @@ import { createExportImport } from "./export-import.js";
 import { icon } from "./icons.js";
 import { SUPABASE_URL, SUPABASE_ANON_KEY, PBKDF2_SALT, PBKDF2_ITERATIONS } from "./config.js";
 const OFFLINE_AFTER_SEC = 90; // UsbGuard heartbeat is every 30s; three missed beats = offline
-const POLL_MS = 15000;
+const POLL_MS = 60000; // every poll is ~5 API calls, each one a Supabase log line; Realtime covers the urgent events
 // Polls fetch only what the fleet view shows; the encrypted inventory (tens of KB per PC)
 // is fetched separately, only for rows whose updated_at changed, and only while unlocked.
 const LIST_COLUMNS = {
@@ -36,7 +37,7 @@ const PAYLOAD_BATCH = 40; // ids per request: keeps the ?machine_id=in.(...) URL
 
 const client = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
-const C = { ok: "#3fb950", warn: "#d29922", bad: "#f85149", idle: "#6b7482", accent: "#2dd4bf" };
+const C = { ok: "#3fb950", warn: "#d29922", bad: "#f85149", idle: "#6b7482", accent: "#ffb224" };
 
 const state = {
   usb: [], pcs: [], info: [], infoReady: true, swLic: new Map(), swLicReady: true, openApp: null, showLicensed: false,
@@ -632,14 +633,16 @@ function subscribeEvents() {
     .on("postgres_changes", { event: "*", schema: "public", table: "usbguard_block_events" }, onEventChange)
     .on("postgres_changes", { event: "*", schema: "public", table: "usbguard_revocations" }, onRevokeChange)
     .subscribe(status => {
-      // Polling still catches up every 15 s; this only tells the admin alerts may be late.
-      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") showBanner("การแจ้งเตือนแบบเรียลไทม์เชื่อมต่อไม่ได้ ระบบจะอัปเดตทุก 15 วินาทีแทน", "warn");
+      state.rtOk = status === "SUBSCRIBED";
+      // Polling still catches up every minute; this only tells the admin alerts may be late.
+      if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") showBanner("การแจ้งเตือนแบบเรียลไทม์เชื่อมต่อไม่ได้ ระบบจะอัปเดตทุก 60 วินาทีแทน", "warn");
     });
 }
 
 function unsubscribeEvents() {
   if (state.channel) client.removeChannel(state.channel);
   state.channel = null;
+  state.rtOk = false;
 }
 
 // Only the page actually on screen (and not behind the drawer) keeps a live 3D scene: built fresh
@@ -649,21 +652,21 @@ function unsubscribeEvents() {
 const SCENE_OPTS = { compact: true, camera: [0, 2.5, 6.9] };
 function syncScenes() {
   const covered = !!state.openId;
-  for (const canvasId of ["heroCanvas", "scanCanvas"]) {
-    const page = canvasId === "heroCanvas" ? "fleet" : "scan";
-    const on = !covered && state.page === page;
-    const cur = canvasId === "heroCanvas" ? heroScene : scanScene;
-    if (!on) {
-      cur?.dispose();
-      if (canvasId === "heroCanvas") heroScene = null; else scanScene = null;
-      continue;
-    }
-    if (cur) continue; // already built for this page
-    const old = document.getElementById(canvasId);
-    const fresh = h("canvas", { id: canvasId, class: "scene", "aria-hidden": "true" });
-    old.replaceWith(fresh);
-    const sc = createDeviceScene(fresh, SCENE_OPTS);
-    if (canvasId === "heroCanvas") heroScene = sc; else scanScene = sc;
+  const slots = [
+    { id: "heroCanvas", page: "fleet", get: () => heroScene, set: v => { heroScene = v; }, make: c => createDeviceScene(c, SCENE_OPTS) },
+    { id: "scanCanvas", page: "scan", get: () => scanScene, set: v => { scanScene = v; }, make: c => createDeviceScene(c, SCENE_OPTS) },
+    { id: "checkupCanvas", page: "checkup", get: () => checkupScene, set: v => { checkupScene = v; }, make: c => createCalendarModel(c) },
+    { id: "emailsCanvas", page: "emails", get: () => emailsScene, set: v => { emailsScene = v; }, make: c => createEnvelopeModel(c) },
+    { id: "licensesCanvas", page: "licenses", get: () => licensesScene, set: v => { licensesScene = v; }, make: c => createLicenseModel(c) },
+    { id: "usbCanvas", page: "usb", get: () => usbScene, set: v => { usbScene = v; }, make: c => createUsbModel(c) },
+  ];
+  for (const s of slots) {
+    const on = !covered && state.page === s.page;
+    if (!on) { s.get()?.dispose(); s.set(null); continue; }
+    if (s.get()) continue; // already built for this page
+    const fresh = h("canvas", { id: s.id, class: "scene", "aria-hidden": "true" });
+    document.getElementById(s.id).replaceWith(fresh);
+    s.set(s.make(fresh));
   }
 }
 async function setPage(page) {
@@ -688,11 +691,12 @@ async function setPage(page) {
 
 // ---- data ----------------------------------------------------------------------------------
 let refreshing = null;
-function refresh() {
-  refreshing ??= doRefresh().finally(() => { refreshing = null; }); // never two polls at once
+function refresh(full = true) {
+  refreshing ??= doRefresh(full).finally(() => { refreshing = null; }); // never two polls at once
   return refreshing;
 }
-async function doRefresh() {
+// full = false: timer polls skip what Realtime already pushes (pending blocks, revocations).
+async function doRefresh(full) {
   let [usb, pcs, info] = await Promise.all(
     Object.entries(LIST_COLUMNS).map(([table, cols]) => client.from(table).select(cols)));
   // schema.sql not re-run yet: keep the fleet view working with the original columns.
@@ -712,7 +716,8 @@ async function doRefresh() {
   state.pcs = pcs.data;
   state.info = info.data || [];
   if (state.page === "usb") await fetchBlocks(); // history is only fetched while its page is open
-  await Promise.all([fetchPending(), fetchRevokes(), fetchScans(), fetchAgents()]);
+  const live = !full && state.rtOk;
+  await Promise.all([live ? null : fetchPending(), live ? null : fetchRevokes(), fetchScans(), fetchAgents()]);
   renderAlerts();
   indexRows();
   try { await decryptChanged(); }
@@ -747,9 +752,6 @@ function updateLockChip() {
 function togglePopover() {
   const pop = $("#unlockPop");
   if (!pop.classList.contains("hidden")) { pop.classList.add("hidden"); return; }
-  const r = $("#lockChip").getBoundingClientRect();
-  pop.style.top = r.bottom + 10 + "px";
-  pop.style.left = Math.max(12, Math.min(window.innerWidth - 332, r.right - 320)) + "px";
   if (state.key) {
     pop.replaceChildren(h("p", null, "ข้อมูลเครื่องถูกถอดรหัสไว้ในหน่วยความจำของแท็บนี้เท่านั้น"),
       h("button", { class: "btn", type: "button", on: { click: () => { relock(); pop.classList.add("hidden"); } } }, icon("lock", 15), "ล็อคอีกครั้ง"));
@@ -766,6 +768,10 @@ function togglePopover() {
     setTimeout(() => input.focus(), 30);
   }
   pop.classList.remove("hidden");
+  // The chip sits at the bottom of the side bar: open upward when there is no room below it.
+  const r = $("#lockChip").getBoundingClientRect(), ph = pop.offsetHeight;
+  pop.style.left = Math.max(12, Math.min(window.innerWidth - 332, r.left)) + "px";
+  pop.style.top = Math.max(12, r.bottom + 10 + ph > window.innerHeight - 12 ? r.top - 10 - ph : r.bottom + 10) + "px";
 }
 
 // ---- page modules ---------------------------------------------------------------------------
@@ -778,6 +784,10 @@ let fleet, checkupPage, emailsPage, licensesPage, scanPage, drawerPage, exportPa
 // through getScene(). Declared here because the page factories close over them.
 let heroScene = null;
 let scanScene = null;
+let usbScene = null;
+let checkupScene = null;
+let emailsScene = null;
+let licensesScene = null;
 // The drawer is created after fleet/licenses/scan, so those three call it through this one arrow.
 const openDrawerDeferred = (id) => drawerPage.openDrawer(id);
 
@@ -844,7 +854,9 @@ function showLogin() {
   $("#appView").classList.add("hidden");
   $("#loginView").classList.remove("hidden");
   loginScene?.dispose();
-  loginScene = null; // the sign-in screen is a quiet brand panel: nothing should render behind the form
+  const fresh = h("canvas", { id: "loginCanvas", class: "scene", "aria-hidden": "true" });
+  $("#loginCanvas").replaceWith(fresh);
+  loginScene = createDeviceScene(fresh, { compact: true, camera: [0, 2.5, 6.9] }); // default screen = shield only, no fleet data
   setTimeout(() => $("#email").focus(), 300);
 }
 
@@ -857,6 +869,10 @@ async function showApp() {
   $("#grid").replaceChildren(...Array.from({ length: 6 }, () => h("div", { class: "skeleton" })));
   heroScene?.dispose(); heroScene = null;
   scanScene?.dispose(); scanScene = null;
+  usbScene?.dispose(); usbScene = null;
+  checkupScene?.dispose(); checkupScene = null;
+  emailsScene?.dispose(); emailsScene = null;
+  licensesScene?.dispose(); licensesScene = null;
   syncScenes(); // builds whichever of the two (state.page defaults to "fleet") is actually on screen
   state.sig = null;
   await loadCheckupSettings();
@@ -864,7 +880,7 @@ async function showApp() {
   subscribeEvents();
   state.timers.forEach(clearInterval);
   // No polling while the tab is in the background; catch up as soon as it's visible again.
-  state.timers = [setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS), setInterval(updateRelTimes, 10000)];
+  state.timers = [setInterval(() => { if (!document.hidden) refresh(false); }, POLL_MS), setInterval(updateRelTimes, 10000)];
 }
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && state.timers.length) { refresh(); updateRelTimes(); }
@@ -898,6 +914,10 @@ $("#signOut").addEventListener("click", async () => {
   fleet.clearCards();
   heroScene?.dispose(); heroScene = null;
   scanScene?.dispose(); scanScene = null;
+  usbScene?.dispose(); usbScene = null;
+  checkupScene?.dispose(); checkupScene = null;
+  emailsScene?.dispose(); emailsScene = null;
+  licensesScene?.dispose(); licensesScene = null;
   $("#kpis").replaceChildren();
   showLogin();
 });

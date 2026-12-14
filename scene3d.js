@@ -86,7 +86,7 @@ function drawShield(g, cx, cy, s, color, locked) {
 }
 
 function drawScreen(g, w, h, s) {
-  const color = s.color || "#2dd4bf";
+  const color = s.color || "#ffb224";
   const bg = g.createLinearGradient(0, 0, w, h);
   bg.addColorStop(0, "#090c10"); bg.addColorStop(1, "#101519");
   g.fillStyle = bg; g.fillRect(0, 0, w, h);
@@ -105,7 +105,7 @@ function drawScreen(g, w, h, s) {
     g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
     const shown = Math.min(1, (s.anim ?? 1)) * (s.percent ?? 0);
     const grad = g.createLinearGradient(cx - r, cy - r, cx + r, cy + r);
-    grad.addColorStop(0, color); grad.addColorStop(1, "#7ee8d8");
+    grad.addColorStop(0, color); grad.addColorStop(1, "#ffd27a");
     g.strokeStyle = grad;
     g.beginPath(); g.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (shown / 100)); g.stroke();
     g.fillStyle = "#fff"; g.font = `700 120px ${FONT}`;
@@ -147,9 +147,9 @@ export function createDeviceScene(canvas, opts = {}) {
   scene.add(new THREE.HemisphereLight(0xaebbc9, 0x0a0c10, 0.9));
   const key = new THREE.DirectionalLight(0xffffff, 1.6);
   key.position.set(3, 5, 4); scene.add(key);
-  const rim = new THREE.PointLight(0x2dd4bf, 14, 12);
+  const rim = new THREE.PointLight(0xffb224, 14, 12);
   rim.position.set(-3.5, 2.5, -2.5); scene.add(rim);
-  const screenLight = new THREE.PointLight(0x2dd4bf, 5, 6);
+  const screenLight = new THREE.PointLight(0xffb224, 5, 6);
   screenLight.position.set(0, 1.2, 0.6); scene.add(screenLight);
 
   // laptop
@@ -211,7 +211,7 @@ export function createDeviceScene(canvas, opts = {}) {
 
   // floor glow + grid
   const glow = new THREE.Mesh(new THREE.PlaneGeometry(9, 9), new THREE.MeshBasicMaterial({
-    map: radialTexture("rgba(45,212,191,0.26)", "rgba(45,212,191,0)"), transparent: true, depthWrite: false,
+    map: radialTexture("rgba(255,178,36,0.26)", "rgba(255,178,36,0)"), transparent: true, depthWrite: false,
   }));
   glow.rotation.x = -Math.PI / 2; glow.position.y = -0.09;
   scene.add(glow);
@@ -224,10 +224,10 @@ export function createDeviceScene(canvas, opts = {}) {
 
   // orbit ring + satellite
   const ring = new THREE.Mesh(new THREE.TorusGeometry(2.45, 0.012, 8, 160),
-    new THREE.MeshBasicMaterial({ color: 0x2dd4bf, transparent: true, opacity: 0.45 }));
+    new THREE.MeshBasicMaterial({ color: 0xffb224, transparent: true, opacity: 0.45 }));
   ring.rotation.x = Math.PI / 2.3; ring.position.y = 0.7;
   scene.add(ring);
-  const sat = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 16), new THREE.MeshBasicMaterial({ color: 0x7ee8d8 }));
+  const sat = new THREE.Mesh(new THREE.SphereGeometry(0.055, 16, 16), new THREE.MeshBasicMaterial({ color: 0xffd27a }));
   scene.add(sat);
 
   // particles
@@ -247,7 +247,7 @@ export function createDeviceScene(canvas, opts = {}) {
   }
 
   // ---- state & interaction -----------------------------------------------------
-  let screenState = { mode: "brand", title: "", color: "#2dd4bf", locked: true };
+  let screenState = { mode: "brand", title: "", color: "#ffb224", locked: true };
   let screenAnimStart = performance.now();
   const OPEN = -1.92;
   let lidAngle = reduceMotion ? OPEN : 0;
@@ -347,7 +347,7 @@ export function createDeviceScene(canvas, opts = {}) {
       screenState = { ...screenState, ...state };
       if (changed) screenAnimStart = performance.now();
       screenDirty = true;
-      const c = new THREE.Color(screenState.color || "#2dd4bf");
+      const c = new THREE.Color(screenState.color || "#ffb224");
       screenLight.color.copy(c);
       ring.material.color.copy(c);
       logo.material.color.copy(c).lerp(new THREE.Color(0xffffff), 0.3);

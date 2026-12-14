@@ -39,7 +39,7 @@ function renderCheckup(list) {
     ? `เลยกำหนด/ยังไม่เคยสแกน ${overdue} เครื่อง · ใกล้ถึงกำหนด ${due.length - overdue} เครื่อง · ${visits.length} วันนัด`
     : "";
   $("#checkupEmpty").classList.toggle("hidden", visits.length > 0);
-  $("#checkupList").replaceChildren(...visits.map(v => h("section", { class: "usb-machine glass" },
+  $("#checkupList").replaceChildren(...visits.map(v => h("section", { class: "usb-machine glass " + (v.items.some(m => m.status === "overdue") ? "is-overdue" : "is-soon") },
     h("div", { class: "checkup-day" },
       h("h3", null, thaiDate(v.date)),
       h("span", { class: "muted" }, `${v.items.length} เครื่อง · ${thaiTime(v.items[0].at)} – ${thaiTime(v.items.at(-1).at)}`),

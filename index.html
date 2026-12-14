@@ -23,11 +23,14 @@
 <section id="loginView" class="login-screen hidden">
   <div class="login-layout">
     <div class="brand-hero">
-      <div class="logo-mark">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+      <div class="brand-title">
+        <div class="logo-mark">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
+        </div>
+        <h1>Fleet Control</h1>
       </div>
-      <h1>Fleet Control</h1>
       <p>ศูนย์ดูแลคอมพิวเตอร์ทั้งบริษัท สถานะล็อค USB ข้อมูลเครื่อง และเจ้าของเครื่อง รวมไว้ในที่เดียว</p>
+      <div class="login-3d"><canvas id="loginCanvas" class="scene" aria-hidden="true"></canvas></div>
       <ul class="features">
         <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v14M12 3l-2 3h4z"/><circle cx="12" cy="19" r="2"/></svg>ดูสถานะล็อค USB ทุกเครื่องแบบเรียลไทม์</li>
         <li><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>ข้อมูลเครื่องเข้ารหัสตั้งแต่ในเครื่อง ถอดรหัสได้เฉพาะในเบราว์เซอร์นี้</li>
@@ -54,17 +57,12 @@
 
 <!-- ===================== app ===================== -->
 <section id="appView" class="hidden">
-  <header class="topbar glass">
+  <aside class="sidebar">
     <div class="title">
       <div class="logo-mark small">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 4 6v6c0 5 3.5 8 8 9 4.5-1 8-4 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg>
       </div>
       <div><b>Fleet Control</b><span>ศูนย์ดูแลคอมพิวเตอร์บริษัท</span></div>
-    </div>
-    <div class="search">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="search" class="input" type="search" placeholder="ค้นหาชื่อเครื่อง เจ้าของ ซีเรียล IP รุ่น…" aria-label="ค้นหาเครื่อง" />
-      <kbd>/</kbd>
     </div>
     <nav class="chips page-nav" aria-label="หน้า">
       <button class="chip active" type="button" data-page="fleet" aria-pressed="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg> เครื่องทั้งหมด</button>
@@ -75,14 +73,24 @@
       <button class="chip" type="button" data-page="scan" aria-pressed="false" title="สั่งให้เครื่องที่ออนไลน์สแกนและส่งข้อมูลล่าสุดขึ้นเว็บ"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M4 12h16"/></svg> สแกนเครื่อง <span id="scanOnlineCount" class="count count-off">0</span></button>
       <a class="chip" href="backup.html" title="สำรองข้อมูลเครื่องและตั้งตารางเวลา"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg> สำรองข้อมูล</a>
     </nav>
+    <div class="side-foot">
+      <button id="lockChip" class="chip-lock" type="button"></button>
+      <button id="signOut" class="btn ghost small" type="button" title="ออกจากระบบ">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H4"/></svg>
+      ออกจากระบบ
+    </button>
+    </div>
+  </aside>
+  <div class="content">
+  <header class="topbar">
+    <div class="search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input id="search" class="input" type="search" placeholder="ค้นหาชื่อเครื่อง เจ้าของ ซีเรียล IP รุ่น…" aria-label="ค้นหาเครื่อง" />
+      <kbd>/</kbd>
+    </div>
     <button id="alertBtn" class="chip-lock alert-btn" type="button" title="อุปกรณ์ USB ที่ถูกบล็อก รอตัดสินใจ" aria-label="การแจ้งเตือน USB">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/></svg>
       <span id="alertCount" class="alert-count count-off">0</span>
-    </button>
-    <button id="lockChip" class="chip-lock" type="button"></button>
-    <button id="signOut" class="btn ghost small" type="button" title="ออกจากระบบ">
-      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 17l5-5-5-5M15 12H4"/></svg>
-      ออกจากระบบ
     </button>
   </header>
   <div id="banner" class="banner hidden" role="alert"></div>
@@ -135,18 +143,24 @@
     <p id="gridEmpty" class="empty hidden"></p>
    </div>
    <div id="usbPage" class="hidden">
-    <h2>อุปกรณ์ USB แต่ละเครื่อง</h2>
-    <p class="muted">รายการที่อนุญาต และประวัติอุปกรณ์ที่เสียบแล้วถูกบล็อก (ล่าสุด 200 ครั้งต่อเครื่อง)</p>
+    <div class="page-band">
+      <div class="band-3d"><canvas id="usbCanvas" class="scene" aria-hidden="true"></canvas></div>
+      <div class="band-text">
+        <h2>อุปกรณ์ USB แต่ละเครื่อง</h2>
+        <p class="muted">รายการที่อนุญาต และประวัติอุปกรณ์ที่เสียบแล้วถูกบล็อก (ล่าสุด 200 ครั้งต่อเครื่อง)</p>
+      </div>
+    </div>
     <section id="usbList" class="usb-list" aria-live="polite"></section>
     <p id="usbEmpty" class="empty hidden"></p>
    </div>
    <div id="checkupPage" class="hidden">
-    <div class="checkup-head">
-      <div>
+    <div class="page-band">
+      <div class="band-3d"><canvas id="checkupCanvas" class="scene" aria-hidden="true"></canvas></div>
+      <div class="band-text">
         <h2>นัดเข้าตรวจเช็คคอมพิวเตอร์</h2>
         <p class="muted">นับจากเวลาสแกนล่าสุดของ ITAssetChecker · เครื่องที่ครบกำหนดใกล้กันจะรวมเป็นนัดวันเดียว · เวลาไทย ข้ามเสาร์-อาทิตย์</p>
+        <button id="checkupPrintAll" class="btn primary" type="button">ออกรายงาน PDF ทั้งหมด</button>
       </div>
-      <button id="checkupPrintAll" class="btn primary small" type="button">ออกรายงาน PDF ทั้งหมด</button>
     </div>
     <form id="checkupSettings" class="checkup-settings glass">
       <label>ตรวจทุก (วัน)<input class="input" name="cycleDays" type="number" min="1" max="3650" required /></label>
@@ -161,24 +175,26 @@
     <p id="checkupEmpty" class="empty hidden">ยังไม่มีเครื่องที่ถึงกำหนดตรวจเช็คในช่วงนี้</p>
    </div>
    <div id="emailsPage" class="hidden">
-    <div class="checkup-head">
-      <div>
+    <div class="page-band">
+      <div class="band-3d"><canvas id="emailsCanvas" class="scene" aria-hidden="true"></canvas></div>
+      <div class="band-text">
         <h2>อีเมลผู้ใช้งาน แยกตามโดเมน</h2>
         <p class="muted">อีเมลที่ ITAssetChecker พบในแต่ละเครื่อง (Windows, Office, OneDrive, เบราว์เซอร์) · ยังไม่กรอกชื่อ-นามสกุล จะแสดงชื่อเล่นแทน</p>
+        <button id="emailsPrint" class="btn primary" type="button">ออกรายงาน PDF</button>
       </div>
-      <button id="emailsPrint" class="btn primary small" type="button">ออกรายงาน PDF</button>
     </div>
     <p id="emailsSummary" class="muted"></p>
     <section id="emailsList" class="usb-list" aria-live="polite"></section>
     <p id="emailsEmpty" class="empty hidden"></p>
    </div>
    <div id="licensesPage" class="hidden">
-    <div class="checkup-head">
-      <div>
+    <div class="page-band">
+      <div class="band-3d"><canvas id="licensesCanvas" class="scene" aria-hidden="true"></canvas></div>
+      <div class="band-text">
         <h2>ลิขสิทธิ์ซอฟต์แวร์ และ Windows ที่หมดซัพพอร์ต</h2>
         <p class="muted">จากข้อมูลที่ ITAssetChecker สแกน · Windows 10 และรุ่นเก่ากว่าไม่ได้รับอัปเดตความปลอดภัยแล้ว</p>
+        <button id="licensesPrint" class="btn primary" type="button">ออกรายงาน PDF</button>
       </div>
-      <button id="licensesPrint" class="btn primary small" type="button">ออกรายงาน PDF</button>
     </div>
     <p id="licensesSummary" class="muted"></p>
     <section id="licensesList" class="usb-list" aria-live="polite"></section>
@@ -203,6 +219,7 @@
     <p id="scanEmpty" class="empty hidden">ยังไม่มีเครื่องเปิด "สแกนจากเว็บ" ใน ITAssetChecker</p>
    </div>
   </main>
+  </div>
 </section>
 
 <aside id="drawer" class="drawer" aria-hidden="true">
