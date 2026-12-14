@@ -165,6 +165,9 @@ Built in the browser from the decrypted inventory (needs Unlock) — nothing is 
 `xlsx.js` is a line-by-line port of ITAssetChecker's `Export/ExcelExporter.cs`; verified
 16/16 parts byte-identical and opened in Excel. **If you change ExcelExporter.cs, change
 xlsx.js the same way.**
+`test/fixtures/xlsx-golden.json` keeps every part of one sample machine's .xlsx, so an unwanted
+change to a header, a column or the XML shows up as a failed test. After a real format change,
+re-check the sample against the C# exporter, then run `node test/test-xlsx.mjs --update`.
 
 ## How the dashboard loads data
 - Every 15 s (only while the tab is visible, never two polls at once): three queries with
