@@ -345,6 +345,7 @@ function renderJobs() {
     body.append(el("tr", {}, el("td", { textContent: fmtTime(c.created_at) }), el("td", { textContent: names.get(c.pc_id) || "?" }),
       el("td", { textContent: TYPE_TH[c.type] || c.type }), el("td", { class: "st-" + c.status, textContent: status + pct + err }), act));
   }
+  if (!body.children.length) body.append(el("tr", {}, el("td", { colSpan: 5, textContent: "ยังไม่มีงาน" })));
   t.append(body);
 }
 

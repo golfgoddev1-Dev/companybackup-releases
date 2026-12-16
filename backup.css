@@ -11,6 +11,9 @@
   font-size: 13.5px;
 }
 
+/* styles.css lays #appView out as the fleet shell (sidebar grid). This page is one column. */
+.bk #appView { display: block; min-height: 0; }
+
 /* ---- header -------------------------------------------------------------- */
 .bk-head {
   display: flex; flex-wrap: wrap; align-items: center; gap: 12px;
@@ -168,6 +171,8 @@
 .bk-field { display: grid; gap: 5px; min-width: 0; }
 .bk-field > label, .bk-field > span { font-size: 11.5px; font-weight: 500; color: var(--muted); }
 .bk-field-row { display: flex; gap: 8px; align-items: center; }
+/* A lone button next to a field (activity log) sits at the field's bottom, not stretched across it. */
+.bk-filters > .btn { align-self: end; justify-self: start; }
 .bk-field-row input { flex: 1; min-width: 0; margin-top: 0 !important; }
 .bk-field-row .btn { flex: none; }
 
@@ -214,6 +219,8 @@
 .bk tr.row-warn td { background: rgba(248, 81, 73, 0.05); }
 .bk tr.row-warn:hover td { background: rgba(248, 81, 73, 0.08); }
 .bk tbody tr:last-child td { border-bottom: 0; }
+/* Long JSON details wrap instead of widening the whole activity table. */
+#auditTable td:last-child { white-space: normal; overflow-wrap: anywhere; min-width: 220px; }
 .bk td[colspan] { padding: 28px 12px; text-align: center; color: var(--faint); white-space: normal; }
 #pcTable { table-layout: fixed; }
 #pcTable th:first-child, #pcTable td:first-child { width: 40px; padding-right: 6px; }
@@ -230,7 +237,7 @@
 .pc-sub { margin-top: 2px; font-size: 11.5px; color: var(--faint); white-space: normal; }
 .pc-line { display: flex; gap: 8px; line-height: 1.5; }
 .pc-k { flex: 0 0 54px; font-size: 11.5px; color: var(--muted); }
-.pc-v { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.pc-v { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; text-wrap: pretty; }
 .pc-free { white-space: normal; }
 .bk td .btn { margin: 0 4px 2px 0; height: 26px; padding: 0 8px; font-size: 11.5px; }
 
@@ -310,6 +317,7 @@
 .bk-form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 .bk-span { grid-column: 1 / -1; }
 .bk-form-grid .bk-field { margin-bottom: 12px; }
+.bk-form-grid label.inline { margin-bottom: 12px; }
 .bk-form-grid .bk-field > span { font-size: 11.5px; }
 #schDays { display: flex; flex-wrap: wrap; gap: 6px 12px; }
 #schDays label { margin: 0; }
@@ -349,10 +357,48 @@
   .bk input:not([type="checkbox"]):not([type="file"]), .bk select { height: 44px; }
   .bk .card { padding: 15px; }
   .bk-filters { grid-template-columns: 1fr; }
+  .bk-filters > .btn { justify-self: stretch; }
   .bk-form-grid { grid-template-columns: 1fr; }
   .bk .card.bk-dialog { padding: 16px; max-height: 90vh; }
   .bk-modal { padding: 12px; }
   .bk .table-wrap { max-height: none; }
+
+  /* Job, history and audit rows become one card per row, like the machine table, so no column is cut off. */
+  .table-wrap:has(> #jobTable), .table-wrap:has(> #histTable), .table-wrap:has(> #auditTable) {
+    border: 0; border-radius: 0; background: none; overflow: visible;
+  }
+  #jobTable thead, #histTable thead, #auditTable thead {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
+  }
+  #jobTable, #jobTable tbody, #histTable, #histTable tbody, #auditTable, #auditTable tbody { display: block; }
+  #jobTable tr, #histTable tr, #auditTable tr {
+    display: block; padding: 10px 12px; margin-bottom: 10px;
+    border: 1px solid var(--border); border-radius: 10px;
+  }
+  #jobTable tbody tr:last-child, #histTable tbody tr:last-child, #auditTable tbody tr:last-child { margin-bottom: 0; }
+  #jobTable td, #histTable td, #auditTable td {
+    display: flex; gap: 10px; align-items: baseline;
+    padding: 3px 0; border: 0; white-space: normal; overflow-wrap: anywhere;
+  }
+  #jobTable td::before, #histTable td::before, #auditTable td::before {
+    content: ""; flex: 0 0 72px; color: var(--muted); font-size: 11.5px;
+  }
+  #jobTable td:nth-child(1)::before, #histTable td:nth-child(1)::before, #auditTable td:nth-child(1)::before { content: "เวลา"; }
+  #jobTable td:nth-child(2)::before { content: "เครื่อง"; }
+  #jobTable td:nth-child(3)::before, #histTable td:nth-child(2)::before { content: "งาน"; }
+  #jobTable td:nth-child(4)::before, #histTable td:nth-child(3)::before { content: "สถานะ"; }
+  #histTable td:nth-child(4)::before { content: "เสร็จเมื่อ"; }
+  #auditTable td:nth-child(2)::before { content: "การกระทำ"; }
+  #auditTable td:nth-child(3)::before { content: "โดย"; }
+  #auditTable td:nth-child(4)::before { content: "เครื่อง"; }
+  #auditTable td:nth-child(5)::before { content: "รายละเอียด"; }
+  #auditTable td:last-child { min-width: 0; }
+  #jobTable td:last-child { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+  #jobTable td:last-child::before { display: none; }
+  #jobTable td:last-child:empty { display: none; }
+  #jobTable td[colspan], #histTable td[colspan], #auditTable td[colspan] { display: block; padding: 18px 0; text-align: center; }
+  #jobTable td[colspan]::before, #histTable td[colspan]::before, #auditTable td[colspan]::before { display: none; }
 
   /* The 10-column machine table becomes one card per machine on narrow screens. */
   /* Keep the header row in the accessibility tree (a table needs its column headers)
