@@ -41,6 +41,7 @@ console.log("test-health: all passed");
 
 // ---- securityChecklist ----
 import { securityChecklist } from "../health.js";
+import { APPROVED_ADMINS } from "../config.js";
 const good = securityChecklist({
   disks: [{ driveLetter: "C:", freePercent: 65, freeGB: 332 }],
   security: { firewallDomain: "Enabled", firewallPrivate: "Enabled", firewallPublic: "Enabled", defenderRealTime: true, defenderSignatureVersion: "1.419", uacEnabled: "Enabled", rdpEnabled: "Disabled", bitLocker: [{ driveLetter: "C:", protectionStatus: "On" }] },
@@ -111,4 +112,16 @@ assert.equal(adminItem(adminWarn.items).state, "warn");
 assert.match(adminItem(adminWarn.items).detail, /built-in Administrator/);
 assert.equal(healthIssues(adminBuiltinData).find(i => i.key === "admin-builtin").sev, "warn");
 assert.equal(securityChecklist({ localUsers: [] }).items.find(i => i.key === "admin").state, "unknown");
+
+// health.js passes APPROVED_ADMINS from config.js into adminIssues
+const cfgApproved = APPROVED_ADMINS[0];
+if (cfgApproved) {
+  const approvedData = { localUsers: [{ name: cfgApproved.toUpperCase(), enabled: true, isAdmin: true, passwordRequired: true }], disks: baseDisks, security: baseSec };
+  assert.equal(adminItem(securityChecklist(approvedData).items).state, "pass", "names in APPROVED_ADMINS match regardless of case");
+  assert.deepEqual(healthIssues(approvedData), []);
+}
+// a built-in Administrator account must not count as an extra admin when the list is set
+const builtinOnly = { localUsers: [{ name: "Administrator", enabled: true, isAdmin: true, passwordRequired: true }], disks: baseDisks, security: baseSec };
+assert.ok(!healthIssues(builtinOnly).some(i => i.key === "admin-extra"), "built-in Administrator is not admin-extra");
+assert.ok(healthIssues(builtinOnly).some(i => i.key === "admin-builtin"));
 console.log("test-health (checklist): all passed");

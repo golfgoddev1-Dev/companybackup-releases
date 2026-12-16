@@ -26,7 +26,9 @@ const toast = toastSpy();
 // Fake Supabase query chain for the AdminFix tab: from().select().eq().order().limit() resolves to the rows.
 const fixRows = [{ run_at: "2026-12-16T09:00:00Z", run_by: "it", findings_before: 3, findings_after: 0,
   actions: [{ kind: "CreateAdmin", target: "itadmin", ok: true }, { kind: "Demote", target: "somchai", ok: false }] }];
-const fakeClient = { from: () => { const q = { select: () => q, eq: () => q, order: () => q, limit: async () => ({ data: fixRows, error: null }) }; return q; } };
+let fixResult = { data: fixRows, error: null };
+const fakeClient = { from: () => { const q = { select: () => q, eq: () => q, order: () => q, limit: async () => fixResult }; return q; } };
+const tick = () => new Promise(r => setTimeout(r, 0));
 
 const drawer = createDrawer({
   $: (s) => el(s), CATEGORIES: [{ key: "hardware", label: "ฮาร์ดแวร์", icon: "cpu" }],
@@ -57,6 +59,36 @@ const fixText = el("#dBody").textContent;
 assert.match(fixText, /ปัญหา 3 → 0/, "AdminFix run shows findings before -> after");
 assert.match(fixText, /สร้างบัญชี admin \(itadmin\)/, "action kind is translated");
 assert.match(fixText, /เอาออกจาก Administrators \(somchai\) — ไม่สำเร็จ/, "failed action is marked");
+assert.match(fixText, /1 ธ.ค. 2569 09:00 น\./, "run time uses thaiShortDate + thaiTime");
+
+// error state: a failed query shows the message instead of the run list
+fixResult = { data: null, error: { message: "permission denied" } };
+drawer.clearHistory();
+drawer.closeDrawer();
+drawer.openDrawer("SN-1");
+state.tab = "adminfix"; state.drawerVersion = null; drawer.renderDrawer();
+assert.match(el("#dBody").textContent, /กำลังโหลด/, "AdminFix fetches again after the cache is cleared");
+await tick();
+assert.match(el("#dBody").textContent, /โหลดไม่สำเร็จ: permission denied/, "AdminFix error state shows the server message");
+
+// a run with no actions says so instead of an empty list
+fixResult = { data: [{ ...fixRows[0], actions: [] }], error: null };
+drawer.clearHistory();
+drawer.closeDrawer();
+drawer.openDrawer("SN-1");
+state.tab = "adminfix"; state.drawerVersion = null; drawer.renderDrawer();
+await tick();
+assert.match(el("#dBody").textContent, /ไม่ได้แก้รายการใด/, "a run with no actions shows its own text");
+
+// empty state: no runs yet
+fixResult = { data: [], error: null };
+drawer.clearHistory();
+drawer.closeDrawer();
+drawer.openDrawer("SN-1");
+state.tab = "adminfix"; state.drawerVersion = null; drawer.renderDrawer();
+await tick();
+assert.match(el("#dBody").textContent, /ยังไม่เคยรัน AdminFix บนเครื่องนี้/, "AdminFix empty state has its own text");
+
 state.tab = "overview";
 drawer.closeDrawer();
 assert.equal(state.openId, null, "closeDrawer clears the selection");
