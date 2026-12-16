@@ -37,11 +37,5 @@ export function adminIssues(data, approved = []) {
   const bi = users.find(u => builtin(u) && u.enabled);
   if (bi) add("admin-builtin", "warn", "built-in Administrator เปิดอยู่");
 
-  if (/disabled/i.test(String(sec.uacEnableLua))) add("uac-off", "bad", "UAC ปิด (EnableLUA = 0) ไม่มี prompt ยืนยันรหัส");
-  else if (/ElevateWithoutPrompt/i.test(String(sec.uacAdminPrompt)))
-    add("uac-noprompt", yes(sec.currentUserIsAdmin) ? "bad" : "warn", yes(sec.currentUserIsAdmin)
-      ? "ผู้ใช้ประจำเป็น admin และ UAC ยกสิทธิ์โดยไม่ถามรหัส"
-      : "บัญชี admin ยกสิทธิ์โดยไม่ถาม (ผู้ใช้ทั่วไปยังถูกถามรหัสตามปกติ)");
-
   return out;
 }

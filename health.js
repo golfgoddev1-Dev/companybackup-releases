@@ -5,6 +5,20 @@ import { APPROVED_ADMINS } from "./config.js";
 const isOn = v => v === true || /^(on|enabled|true|yes|protected|protection on|1)$/i.test(String(v)) || String(v).includes("เปิด");
 const isOff = v => v === false || /^(off|disabled|false|no|unprotected|protection off|0)$/i.test(String(v)) || String(v).includes("ปิด");
 
+// One UAC rule for both the card badge and the drawer checklist.
+const isAdminUser = v => /^yes$/i.test(String(v));
+function uacIssue(s) {
+  if (isOff(s.uacEnabled)) return { sev: "warn", label: "UAC ปิดอยู่" };
+  if (/disabled/i.test(String(s.uacEnableLua))) return { sev: "bad", label: "UAC ปิด (EnableLUA = 0) ไม่มี prompt ยืนยันรหัส" };
+  if (/ElevateWithoutPrompt/i.test(String(s.uacAdminPrompt))) {
+    const admin = isAdminUser(s.currentUserIsAdmin);
+    return { sev: admin ? "bad" : "warn", label: admin
+      ? "ผู้ใช้ประจำเป็น admin และ UAC ยกสิทธิ์โดยไม่ถามรหัส"
+      : "บัญชี admin ยกสิทธิ์โดยไม่ถาม (ผู้ใช้ทั่วไปยังถูกถามรหัสตามปกติ)" };
+  }
+  return null;
+}
+
 /** data: AssetData payload (`m.inv.data`). Returns [{ key, sev: "bad"|"warn", label }], worst first. */
 export function healthIssues(data) {
   const out = [];
@@ -26,7 +40,8 @@ export function healthIssues(data) {
   const fwOff = fw.filter(isOff).length;
   if (fwOff === 3) out.push({ key: "firewall", sev: "bad", label: "ไฟร์วอลล์ปิดทุกโปรไฟล์" });
   else if (fwOff > 0) out.push({ key: "firewall", sev: "warn", label: `ไฟร์วอลล์ปิด ${fwOff}/3 โปรไฟล์` });
-  if (isOff(s.uacEnabled)) out.push({ key: "uac", sev: "warn", label: "UAC ปิดอยู่" });
+  const uac = uacIssue(s);
+  if (uac) out.push({ key: "uac", ...uac });
   if (isOn(s.rdpEnabled)) out.push({ key: "rdp", sev: "warn", label: "เปิด Remote Desktop (RDP)" });
   const blOff = (s.bitLocker || []).filter(b => isOff(b.protectionStatus)); // "Unknown" (locked/unreadable volume) is not "off"
   if (blOff.length) out.push({ key: "bitlocker", sev: "warn", label: `BitLocker ไม่ได้เปิด ${blOff.length}/${s.bitLocker.length} ไดรฟ์` });
@@ -43,7 +58,7 @@ export function healthSeverity(data) {
   return issues.some(i => i.sev === "bad") ? "bad" : issues.length ? "warn" : null;
 }
 
-const WEIGHTS = { defender: 25, firewall: 20, bitlocker: 20, disk: 15, uac: 10, rdp: 10 };
+const WEIGHTS = { defender: 25, firewall: 20, bitlocker: 20, admin: 20, disk: 15, uac: 10, rdp: 10 };
 const POINTS = { pass: 1, warn: 0.5, fail: 0 };
 
 /**
@@ -84,7 +99,15 @@ export function securityChecklist(data) {
     add("disk", "พื้นที่ดิสก์", free < 10 ? "fail" : free < 20 ? "warn" : "pass", `${low.driveLetter || "?"} ว่าง ${free}%${low.freeGB != null ? ` (${low.freeGB} GB)` : ""}`);
   }
 
-  add("uac", "UAC (User Account Control)", isOn(s.uacEnabled) ? "pass" : isOff(s.uacEnabled) ? "warn" : "unknown");
+  const uac = uacIssue(s);
+  add("uac", "UAC (User Account Control)", uac ? (uac.sev === "bad" ? "fail" : "warn") : isOn(s.uacEnabled) ? "pass" : "unknown", uac ? uac.label : "");
+
+  // Admin-rights rules are the same ones behind the card badge (adminIssues), so the two never disagree.
+  const users = data?.localUsers;
+  const admin = adminIssues(data, APPROVED_ADMINS);
+  if (!Array.isArray(users) || !users.length) add("admin", "สิทธิ์บัญชี admin", "unknown", "ไม่มีข้อมูลผู้ใช้ Windows");
+  else if (admin.length) add("admin", "สิทธิ์บัญชี admin", admin.some(i => i.sev === "bad") ? "fail" : "warn", admin.map(i => i.label).join(" · "));
+  else add("admin", "สิทธิ์บัญชี admin", "pass", "บัญชี admin ตรงตามรายการที่อนุมัติ");
   add("rdp", "Remote Desktop (RDP)", isOff(s.rdpEnabled) ? "pass" : isOn(s.rdpEnabled) ? "warn" : "unknown", isOn(s.rdpEnabled) ? "เปิดรับการเชื่อมต่อจากภายนอก" : "");
 
   const known = items.filter(i => i.state !== "unknown");

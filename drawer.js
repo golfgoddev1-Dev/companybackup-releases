@@ -136,6 +136,7 @@ async function loadHistory(machineId) {
   } catch (e) { histCache.set(machineId, "error:" + e.message); }
   if (state.openId === machineId && state.tab === "history") { state.drawerVersion = null; renderDrawer(); }
 }
+const when = at => thaiShortDate(new Date(at)) + " " + thaiTime(new Date(at));
 function historyPane(m) {
   const cached = histCache.get(m.id);
   if (!state.key) return h("p", { class: "empty" }, "ข้อมูลเครื่องยังล็อคอยู่ กดปุ่มปลดล็อคด้านบนก่อน จึงจะเห็นประวัติ");
@@ -143,7 +144,6 @@ function historyPane(m) {
   if (typeof cached === "string") return h("p", { class: "empty" }, "โหลดประวัติไม่สำเร็จ: " + cached.replace(/^error:/, ""));
   const { timeline, owners } = cached;
   if (!timeline.length && !owners.length) return h("p", { class: "empty" }, "ยังไม่พบการเปลี่ยนแปลงที่บันทึกไว้ (เริ่มเก็บประวัติตั้งแต่เปิดใช้ฟีเจอร์นี้)");
-  const when = at => thaiShortDate(new Date(at)) + " " + thaiTime(new Date(at));
   const row = (k, v) => [h("div", { class: "k" }, k), h("div", null, v)];
   const ownerRow = o => row(when(o.at),
     `${o.from.owner || "ไม่มี"} (${o.from.department || "-"}) → ${o.to.owner || "ไม่มี"} (${o.to.department || "-"})` + (o.by ? ` · โดย ${o.by}` : ""));
@@ -162,7 +162,7 @@ const FIX_KIND = { CreateAdmin: "สร้างบัญชี admin", SetPassw
 async function loadFixRuns(machineId) {
   fixCache.set(machineId, "loading");
   const { data, error } = await client.from("admin_fix_runs")
-    .select("run_at,run_by,hostname,findings_before,findings_after,actions").eq("machine_id", machineId)
+    .select("run_at,run_by,findings_before,findings_after,actions").eq("machine_id", machineId)
     .order("run_at", { ascending: false }).limit(20);
   fixCache.set(machineId, error ? "error:" + error.message : data);
   if (state.openId === machineId && state.tab === "adminfix") { state.drawerVersion = null; renderDrawer(); }
@@ -172,7 +172,6 @@ function adminFixPane(m) {
   if (cached === undefined || cached === "loading") { if (cached === undefined) loadFixRuns(m.id); return h("p", { class: "empty" }, "กำลังโหลด…"); }
   if (typeof cached === "string") return h("p", { class: "empty" }, "โหลดไม่สำเร็จ: " + cached.replace(/^error:/, ""));
   if (!cached.length) return h("p", { class: "empty" }, "ยังไม่เคยรัน AdminFix บนเครื่องนี้");
-  const when = at => thaiShortDate(new Date(at)) + " " + thaiTime(new Date(at));
   const actionLine = a => h("div", null, a.ok ? "✓ " : "✗ ", FIX_KIND[a.kind] || String(a.kind), a.target ? ` (${a.target})` : "", a.ok ? "" : " — ไม่สำเร็จ");
   return h("div", { class: "section" }, h("h3", null, icon("shield", 16), "ประวัติการแก้สิทธิ์ admin (AdminFix)"),
     h("div", { class: "kv" }, cached.flatMap(r => [

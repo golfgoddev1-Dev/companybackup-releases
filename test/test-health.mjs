@@ -31,6 +31,12 @@ assert.deepEqual(unq.map(i => [i.key, i.sev]), [["defender", "warn"]], "failed D
 assert.match(unq[0].label, /ตรวจสถานะ Defender ไม่ได้/);
 assert.equal(healthIssues({ security: { defenderRealTime: false, defenderLastFullScan: "Never" } })[0].key, "defender");
 assert.deepEqual(healthIssues({ security: { bitLocker: [{ driveLetter: "C:", protectionStatus: "Unknown" }, { driveLetter: "D:", protectionStatus: "On" }] } }), [], "Unknown BitLocker status is not 'off'");
+// UAC alerts: one item per machine, combining EnableLUA and the prompt policy
+const uacOf = sec => healthIssues({ localUsers: [{ name: "itadmin", enabled: true, isAdmin: true }], security: sec }).filter(i => i.key === "uac");
+assert.equal(uacOf({ uacEnabled: false, uacEnableLua: "Disabled" }).length, 1, "UAC off is reported once");
+assert.deepEqual(uacOf({ uacEnableLua: "Disabled" }).map(i => [i.sev, /EnableLUA/.test(i.label)]), [["bad", true]]);
+assert.deepEqual(uacOf({ uacEnableLua: "Enabled", uacAdminPrompt: "0 (ElevateWithoutPrompt)" }).map(i => i.sev), ["warn"], "admin accounts only: standard users still get a prompt");
+assert.deepEqual(uacOf({ uacEnableLua: "Enabled", uacAdminPrompt: "0 (ElevateWithoutPrompt)", currentUserIsAdmin: "Yes" }).map(i => i.sev), ["bad"]);
 console.log("test-health: all passed");
 
 // ---- securityChecklist ----
@@ -41,9 +47,11 @@ const good = securityChecklist({
 });
 assert.equal(good.score, 100);
 assert.equal(good.grade.label, "ดีเยี่ยม");
-assert.equal(good.items.length, 6);
-assert.ok(good.items.every(i => i.state === "pass"));
+assert.equal(good.items.length, 7);
+assert.ok(good.items.filter(i => i.key !== "admin").every(i => i.state === "pass"));
+assert.equal(good.items.find(i => i.key === "admin").state, "unknown", "no Windows users -> admin check is unknown, not a pass");
 assert.equal(good.passed, 6);
+assert.equal(good.known, 6, "unknown admin check is left out of the score");
 
 const bad2 = securityChecklist({
   disks: [{ driveLetter: "C:", freePercent: 4 }],
@@ -59,6 +67,9 @@ assert.equal(part.items.find(i => i.key === "defender").state, "unknown", "faile
 assert.equal(part.score, 100, "unknown items are left out of the score");
 assert.equal(securityChecklist(undefined).score, null);
 assert.equal(securityChecklist({}).grade.label, "ไม่มีข้อมูล");
+const uacBad = securityChecklist({ localUsers: [{ name: "itadmin", enabled: true, isAdmin: true }], security: { uacEnableLua: "Disabled" } }).items.find(i => i.key === "uac");
+assert.equal(uacBad.state, "fail");
+assert.match(uacBad.detail, /EnableLUA/);
 
 // card badge (healthIssues) and drawer checklist agree on what is wrong
 const samples = [
@@ -71,4 +82,33 @@ for (const d of samples) {
   const nonPass = new Set(securityChecklist(d).items.filter(i => i.state === "warn" || i.state === "fail").map(i => i.key));
   assert.deepEqual([...keys].sort(), [...nonPass].sort(), JSON.stringify(d));
 }
+
+// ---- securityChecklist: admin-rights checks match healthIssues ----
+const users = [
+  { name: "itadmin", enabled: true, isAdmin: true, passwordRequired: true, currentUserIsAdmin: "No" },
+  { name: "somchai", enabled: true, isAdmin: false, passwordRequired: true, currentUserIsAdmin: "Yes" },
+];
+const baseSec = { firewallDomain: "Enabled", firewallPrivate: "Enabled", firewallPublic: "Enabled", defenderRealTime: true, uacEnabled: "Enabled", rdpEnabled: "Disabled", bitLocker: [{ driveLetter: "C:", protectionStatus: "On" }] };
+const baseDisks = [{ driveLetter: "C:", freePercent: 60 }];
+const adminItem = items => items.find(i => i.key === "admin");
+const adminGood = securityChecklist({ localUsers: users, disks: baseDisks, security: baseSec });
+assert.equal(adminItem(adminGood.items).state, "pass");
+assert.equal(adminGood.passed, 7);
+assert.equal(adminGood.known, 7);
+assert.equal(adminGood.score, 100);
+assert.deepEqual(healthIssues({ localUsers: users, disks: baseDisks, security: baseSec }), [], "healthy admins raise no card badge");
+
+const adminExtraData = { localUsers: [users[0], { ...users[1], isAdmin: true }], disks: baseDisks, security: baseSec };
+const adminFail = securityChecklist(adminExtraData);
+assert.equal(adminItem(adminFail.items).state, "fail");
+assert.match(adminItem(adminFail.items).detail, /admin นอกรายการอนุมัติ: somchai/);
+assert.equal(adminFail.score, Math.round(100 * 100 / 120), "admin fail lowers the score the same way other fail items do");
+assert.equal(healthIssues(adminExtraData).find(i => i.key === "admin-extra").sev, "bad", "badge and checklist agree on severity");
+
+const adminBuiltinData = { localUsers: [users[0], { name: "Administrator", enabled: true, isAdmin: true, passwordRequired: true }], disks: baseDisks, security: baseSec };
+const adminWarn = securityChecklist(adminBuiltinData);
+assert.equal(adminItem(adminWarn.items).state, "warn");
+assert.match(adminItem(adminWarn.items).detail, /built-in Administrator/);
+assert.equal(healthIssues(adminBuiltinData).find(i => i.key === "admin-builtin").sev, "warn");
+assert.equal(securityChecklist({ localUsers: [] }).items.find(i => i.key === "admin").state, "unknown");
 console.log("test-health (checklist): all passed");
