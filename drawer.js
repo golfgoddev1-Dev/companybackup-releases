@@ -173,11 +173,16 @@ function adminFixPane(m) {
   if (typeof cached === "string") return h("p", { class: "empty" }, "โหลดไม่สำเร็จ: " + cached.replace(/^error:/, ""));
   if (!cached.length) return h("p", { class: "empty" }, "ยังไม่เคยรัน AdminFix บนเครื่องนี้");
   const actionLine = a => h("div", null, a.ok ? "✓ " : "✗ ", FIX_KIND[a.kind] || String(a.kind), a.target ? ` (${a.target})` : "", a.ok ? "" : " — ไม่สำเร็จ");
+  const findingsBadge = r => {
+    const before = r.findings_before ?? null, after = r.findings_after ?? null;
+    if (before === null && after === null) return null;
+    return badge(`ปัญหา ${before ?? "?"} → ${after ?? "?"}`, after !== null && Number(after) === 0 ? "ok" : "warn");
+  };
   return h("div", { class: "section" }, h("h3", null, icon("shield", 16), "ประวัติการแก้สิทธิ์ admin (AdminFix)"),
     h("div", { class: "kv" }, cached.flatMap(r => [
       h("div", { class: "k" }, when(r.run_at)),
       h("div", null,
-        h("div", null, badge(`ปัญหา ${r.findings_before} → ${r.findings_after}`, r.findings_after === 0 ? "ok" : "warn"), r.run_by ? ` โดย ${r.run_by}` : ""),
+        h("div", null, findingsBadge(r), r.run_by ? ` โดย ${r.run_by}` : ""),
         ...(Array.isArray(r.actions) && r.actions.length ? r.actions.map(actionLine) : [h("div", { class: "muted" }, "ไม่ได้แก้รายการใด")])),
     ])));
 }
