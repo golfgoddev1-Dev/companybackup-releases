@@ -219,9 +219,9 @@
 .bk tr.row-warn td { background: rgba(248, 81, 73, 0.05); }
 .bk tr.row-warn:hover td { background: rgba(248, 81, 73, 0.08); }
 .bk tbody tr:last-child td { border-bottom: 0; }
-/* Status errors and JSON details wrap instead of widening their table; times and buttons stay on one line. */
-#auditTable td:last-child, #jobTable td, #histTable td { white-space: normal; overflow-wrap: anywhere; }
-#jobTable td:first-child, #histTable td:first-child, #jobTable td:last-child { white-space: nowrap; }
+/* Long names, errors and JSON details wrap instead of widening their table; times and buttons stay on one line. */
+:is(#auditTable, #jobTable, #histTable) td { white-space: normal; overflow-wrap: anywhere; }
+:is(#auditTable, #jobTable, #histTable) td:first-child, #jobTable td:last-child { white-space: nowrap; }
 .bk td[colspan] { padding: 28px 12px; text-align: center; color: var(--faint); white-space: normal; }
 #pcTable { table-layout: fixed; }
 #pcTable th:first-child, #pcTable td:first-child { width: 40px; padding-right: 6px; }
@@ -381,7 +381,7 @@
   :is(#jobTable, #histTable, #auditTable) tbody tr:last-child { margin-bottom: 0; }
   :is(#jobTable, #histTable, #auditTable) td {
     display: flex; gap: 10px; align-items: baseline;
-    padding: 3px 0; border: 0; white-space: normal; overflow-wrap: anywhere;
+    padding: 3px 0; border: 0;
   }
   :is(#jobTable, #histTable, #auditTable) td::before {
     content: ""; flex: 0 0 72px; color: var(--muted); font-size: 11.5px;
