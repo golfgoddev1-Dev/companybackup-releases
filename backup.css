@@ -219,15 +219,16 @@
 .bk tr.row-warn td { background: rgba(248, 81, 73, 0.05); }
 .bk tr.row-warn:hover td { background: rgba(248, 81, 73, 0.08); }
 .bk tbody tr:last-child td { border-bottom: 0; }
-/* Long JSON details wrap instead of widening the whole activity table. */
-#auditTable td:last-child { white-space: normal; overflow-wrap: anywhere; min-width: 220px; }
+/* Status errors and JSON details wrap instead of widening their table; times and buttons stay on one line. */
+#auditTable td:last-child, #jobTable td, #histTable td { white-space: normal; overflow-wrap: anywhere; }
+#jobTable td:first-child, #histTable td:first-child, #jobTable td:last-child { white-space: nowrap; }
 .bk td[colspan] { padding: 28px 12px; text-align: center; color: var(--faint); white-space: normal; }
 #pcTable { table-layout: fixed; }
 #pcTable th:first-child, #pcTable td:first-child { width: 40px; padding-right: 6px; }
-#pcTable th:nth-child(2) { width: 23%; }
-#pcTable th:nth-child(3) { width: 13%; }
-#pcTable th:nth-child(4) { width: 24%; }
-#pcTable th:nth-child(5) { width: 14%; }
+#pcTable th:nth-child(2) { width: 21%; }
+#pcTable th:nth-child(3) { width: 12%; }
+#pcTable th:nth-child(4) { width: 22%; }
+#pcTable th:nth-child(5) { width: 13%; }
 #pcTable td:nth-child(2), #pcTable td:nth-child(3) { white-space: normal; }
 #pcTable td:last-child { white-space: nowrap; }
 .pc-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
@@ -242,7 +243,7 @@
 .bk td .btn { margin: 0 4px 2px 0; height: 26px; padding: 0 8px; font-size: 11.5px; }
 
 /* Keep the machine identity visible while the wide table scrolls sideways. */
-@media (min-width: 761px) {
+@media (min-width: 901px) {
   #pcTable td:nth-child(1), #pcTable td:nth-child(2) {
     position: sticky; z-index: 2; background: var(--surface);
   }
@@ -363,28 +364,29 @@
   .bk-modal { padding: 12px; }
   .bk .table-wrap { max-height: none; }
 
-  /* Job, history and audit rows become one card per row, like the machine table, so no column is cut off. */
-  .table-wrap:has(> #jobTable), .table-wrap:has(> #histTable), .table-wrap:has(> #auditTable) {
-    border: 0; border-radius: 0; background: none; overflow: visible;
-  }
-  #jobTable thead, #histTable thead, #auditTable thead {
+  /* Job, history and audit rows become one card per row, so no column is cut off. Keep the header
+     row in the accessibility tree (a table needs its column headers) but out of the layout. */
+  :is(#jobTable, #histTable, #auditTable) thead {
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
     overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
   }
-  #jobTable, #jobTable tbody, #histTable, #histTable tbody, #auditTable, #auditTable tbody { display: block; }
-  #jobTable tr, #histTable tr, #auditTable tr {
+  .table-wrap:has(> :is(#jobTable, #histTable, #auditTable)) {
+    border: 0; border-radius: 0; background: none; overflow: visible;
+  }
+  :is(#jobTable, #histTable, #auditTable), :is(#jobTable, #histTable, #auditTable) tbody { display: block; }
+  :is(#jobTable, #histTable, #auditTable) tr {
     display: block; padding: 10px 12px; margin-bottom: 10px;
     border: 1px solid var(--border); border-radius: 10px;
   }
-  #jobTable tbody tr:last-child, #histTable tbody tr:last-child, #auditTable tbody tr:last-child { margin-bottom: 0; }
-  #jobTable td, #histTable td, #auditTable td {
+  :is(#jobTable, #histTable, #auditTable) tbody tr:last-child { margin-bottom: 0; }
+  :is(#jobTable, #histTable, #auditTable) td {
     display: flex; gap: 10px; align-items: baseline;
     padding: 3px 0; border: 0; white-space: normal; overflow-wrap: anywhere;
   }
-  #jobTable td::before, #histTable td::before, #auditTable td::before {
+  :is(#jobTable, #histTable, #auditTable) td::before {
     content: ""; flex: 0 0 72px; color: var(--muted); font-size: 11.5px;
   }
-  #jobTable td:nth-child(1)::before, #histTable td:nth-child(1)::before, #auditTable td:nth-child(1)::before { content: "เวลา"; }
+  :is(#jobTable, #histTable, #auditTable) td:nth-child(1)::before { content: "เวลา"; }
   #jobTable td:nth-child(2)::before { content: "เครื่อง"; }
   #jobTable td:nth-child(3)::before, #histTable td:nth-child(2)::before { content: "งาน"; }
   #jobTable td:nth-child(4)::before, #histTable td:nth-child(3)::before { content: "สถานะ"; }
@@ -393,16 +395,17 @@
   #auditTable td:nth-child(3)::before { content: "โดย"; }
   #auditTable td:nth-child(4)::before { content: "เครื่อง"; }
   #auditTable td:nth-child(5)::before { content: "รายละเอียด"; }
-  #auditTable td:last-child { min-width: 0; }
   #jobTable td:last-child { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
   #jobTable td:last-child::before { display: none; }
   #jobTable td:last-child:empty { display: none; }
-  #jobTable td[colspan], #histTable td[colspan], #auditTable td[colspan] { display: block; padding: 18px 0; text-align: center; }
-  #jobTable td[colspan]::before, #histTable td[colspan]::before, #auditTable td[colspan]::before { display: none; }
+  :is(#jobTable, #histTable, #auditTable) td[colspan] { display: block; padding: 18px 0; text-align: center; }
+  :is(#jobTable, #histTable, #auditTable) td[colspan]::before { display: none; }
+}
 
-  /* The 10-column machine table becomes one card per machine on narrow screens. */
-  /* Keep the header row in the accessibility tree (a table needs its column headers)
-     while removing it from the card layout. */
+/* The 10-column machine table becomes one card per machine up to tablet width: below that the six
+   columns squeeze the name and cut the buttons off. The header row stays for screen readers. */
+@media (max-width: 900px) {
+  .table-wrap:has(> #pcTable) { border: 0; border-radius: 0; background: none; overflow: visible; max-height: none; }
   #pcTable thead {
     position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
     overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;

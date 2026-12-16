@@ -14,7 +14,8 @@ export async function run({ $, text, wait, check, btn }) {
   const overlayBtn = (label) => (overlay() ? [...overlay().querySelectorAll("button")].find((b) => b.textContent.includes(label)) : null);
 
   // styles.css lays #appView out as the fleet sidebar grid; this page must stay one column.
-  check("backup: the page is one full-width column", getComputedStyle($("#appView")).display === "block", getComputedStyle($("#appView")).display);
+  const appView = getComputedStyle($("#appView")).display;
+  check("backup: the page is one full-width column", appView === "block", appView);
 
   // "สำรองข้อมูล" must ask first: cancel sends nothing, confirm sends one batch.
   tick("สมชาย ใจดี");
