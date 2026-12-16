@@ -69,4 +69,27 @@ export async function run({ $, text, wait, check, btn }) {
   $("#enMake").click();
   await wait(400);
   check("backup: an enroll code is created for the picked machine", text("#enCode") === "ABC-123" && /--enroll/.test(text("#enCmd")), `${text("#enCode")} | ${text("#banner")}`);
+
+  // A 390px phone copy of the page: an iframe is its own viewport, so the narrow-screen card rules
+  // apply. No table may be wider than the card it sits in (the driver skips itself inside a frame).
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:absolute;left:-9999px;width:390px;height:900px;border:0";
+  frame.src = location.href;
+  document.body.append(frame);
+  await new Promise((r) => frame.addEventListener("load", r, { once: true }));
+  const phone = () => frame.contentDocument;
+  const until = async (fn) => { for (let i = 0; i < 40 && !fn(); i++) await wait(100); return !!fn(); };
+  await until(() => phone().querySelector("#jobTable tbody tr"));
+  await until(() => phone().querySelector("#auditTable tbody td:not([colspan])"));
+  const histBtn = [...phone().querySelectorAll("#pcTable button")].find((b) => b.textContent.includes("ประวัติ"));
+  if (histBtn) histBtn.click();
+  await until(() => phone().querySelector("#histTable tbody tr"));
+  // Every table must be rendered (clientWidth > 0) and no wider than the card that holds it.
+  const widths = ["jobTable", "histTable", "auditTable"].map((id) => {
+    const w = phone().getElementById(id).closest(".table-wrap");
+    return { id, sw: w.scrollWidth, cw: w.clientWidth };
+  });
+  check("backup: the job, history and audit tables fit a 390px screen",
+    widths.every((x) => x.cw > 0 && x.sw <= x.cw + 1), widths.map((x) => `${x.id} ${x.sw}/${x.cw}`).join(", "));
+  frame.remove();
 }

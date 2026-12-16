@@ -94,7 +94,7 @@ from deps.
 (`test/harness-mock.js`), then drives it (`test/harness-driver.js`, which runs the checks in the
 order below). The backup page gets the same treatment: `backup.html` with `test/backup-harness-mock.js`
 and `test/backup-harness-driver.js`, which keeps every RPC call in `window.__rpc` so a check can
-prove what the page sent. Together they run **136 checks**. The dashboard checks live in
+prove what the page sent. Together they run **137 checks**. The dashboard checks live in
 `test/harness/*-checks.js`, one file per page: `fleet`, `drawer`, `export`, `import`, `pdf`,
 `alerts`, `usb`, `licences`, `checkup`, `scan`, `emails`, `keyboard`, `relock`, `signout`, `errors`
 (and `backup` for the backup page). `keyboard` closes the drawer and both dialogs with Escape and

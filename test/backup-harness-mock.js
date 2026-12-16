@@ -17,10 +17,17 @@
     { id: "c1", batch_id: "b1", pc_id: "pc1", type: "backup", status: "running", progress: 40, result: null, created_at: ago(0), finished_at: null, payload: {} },
   ];
 
+  // Two log rows with a detail payload, so the activity table has real cells at phone width.
+  const audit = [
+    { id: "a1", at: ago(0), actor: "admin@example.com", actor_pc: null, action: "batch_created", pc_id: "pc1", detail: { type: "backup", count: 2, note: "สำรองข้อมูลเครื่องที่เลือกจากหน้าเว็บ" } },
+    { id: "a2", at: ago(1), actor: null, actor_pc: null, action: "command_failed", pc_id: "pc1", detail: { error: "timeout waiting for agent", code: 504 } },
+  ];
+
   // Tables the page reads. A table that is not listed answers with no rows, which every screen shows as empty.
   const rowsFor = (table) => ({
     pc_status: pcs,
     commands,
+    audit_log: audit,
     usbguard_machines: [{ machine_id: "SN-1", hostname: "PC-ACCOUNT-01" }],
     machine_info: [{ machine_id: "SN-1", owner_name: "สมชาย ใจดี" }],
   }[table] || []);
@@ -37,9 +44,11 @@
 
   window.supabase = {
     createClient: () => ({
-      // The checks never filter a read; a query that starts to filter would fail here, which is the point.
+      // Filtered reads fail unless the table is commands: the history card filters by PC and type.
+      // A read that starts to filter elsewhere still fails here, which is the point.
       from: (table) => {
         const q = { select: () => q, order: () => q, limit: () => q, then: (resolve) => resolve({ data: rowsFor(table), error: null }) };
+        if (table === "commands") { q.eq = () => q; q.neq = () => q; }
         return q;
       },
       rpc: async (fn, args) => {

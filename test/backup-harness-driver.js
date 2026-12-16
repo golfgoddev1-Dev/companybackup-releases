@@ -22,6 +22,7 @@ function finish() {
 }
 
 (async () => {
+  if (window.frameElement) return; // the phone-width check loads this page again inside an iframe
   await wait(2500); // route(): getSession -> MFA level -> startApp -> refresh + loadAudit
   try { await run({ $, text, wait, check, btn }); }
   catch (e) { errors.push("driver: " + e.message); }
