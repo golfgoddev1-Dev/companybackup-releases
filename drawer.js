@@ -155,8 +155,36 @@ function historyPane(m) {
       h("div", { class: "kv" }, timeline.slice().reverse().filter(t => t.changes.length).flatMap(changeRow))) : null);
 }
 
+// ---- AdminFix runs (แก้สิทธิ์ admin): fetched once per machine when the tab opens, no polling ----
+const fixCache = new Map(); // machine_id -> rows | "loading" | "error:..."
+const FIX_KIND = { CreateAdmin: "สร้างบัญชี admin", SetPassword: "ตั้งรหัส admin ใหม่", Demote: "เอาออกจาก Administrators",
+  DisableBuiltin: "ปิด built-in Administrator", FixUac: "ตั้งค่า UAC" };
+async function loadFixRuns(machineId) {
+  fixCache.set(machineId, "loading");
+  const { data, error } = await client.from("admin_fix_runs")
+    .select("run_at,run_by,hostname,findings_before,findings_after,actions").eq("machine_id", machineId)
+    .order("run_at", { ascending: false }).limit(20);
+  fixCache.set(machineId, error ? "error:" + error.message : data);
+  if (state.openId === machineId && state.tab === "adminfix") { state.drawerVersion = null; renderDrawer(); }
+}
+function adminFixPane(m) {
+  const cached = fixCache.get(m.id);
+  if (cached === undefined || cached === "loading") { if (cached === undefined) loadFixRuns(m.id); return h("p", { class: "empty" }, "กำลังโหลด…"); }
+  if (typeof cached === "string") return h("p", { class: "empty" }, "โหลดไม่สำเร็จ: " + cached.replace(/^error:/, ""));
+  if (!cached.length) return h("p", { class: "empty" }, "ยังไม่เคยรัน AdminFix บนเครื่องนี้");
+  const when = at => thaiShortDate(new Date(at)) + " " + thaiTime(new Date(at));
+  const actionLine = a => h("div", null, a.ok ? "✓ " : "✗ ", FIX_KIND[a.kind] || String(a.kind), a.target ? ` (${a.target})` : "", a.ok ? "" : " — ไม่สำเร็จ");
+  return h("div", { class: "section" }, h("h3", null, icon("shield", 16), "ประวัติการแก้สิทธิ์ admin (AdminFix)"),
+    h("div", { class: "kv" }, cached.flatMap(r => [
+      h("div", { class: "k" }, when(r.run_at)),
+      h("div", null,
+        h("div", null, badge(`ปัญหา ${r.findings_before} → ${r.findings_after}`, r.findings_after === 0 ? "ok" : "warn"), r.run_by ? ` โดย ${r.run_by}` : ""),
+        ...(Array.isArray(r.actions) && r.actions.length ? r.actions.map(actionLine) : [h("div", { class: "muted" }, "ไม่ได้แก้รายการใด")])),
+    ])));
+}
+
 function tabsFor(m) {
-  const tabs = [{ key: "overview", label: "ภาพรวม", icon: "eye" }];
+  const tabs = [{ key: "overview", label: "ภาพรวม", icon: "eye" }, { key: "adminfix", label: "แก้สิทธิ์ admin", icon: "shield" }];
   if (!m.pc) return tabs;
   tabs.push({ key: "history", label: "ประวัติ", icon: "list" });
   const d = m.inv?.data;
@@ -194,6 +222,7 @@ function renderDrawer() {
 function renderPane(m, tab) {
   if (tab === "overview") return overviewPane(m);
   if (tab === "history") return historyPane(m);
+  if (tab === "adminfix") return adminFixPane(m);
   const d = m.inv?.data;
   if (!d) return lockedPane(m);
   if (tab === "raw") {
@@ -357,7 +386,7 @@ function renderTable(rows, { searchable = true } = {}) {
   return h("div", null, tools, h("div", { class: "table-wrap" }, h("table", null, h("thead", null, h("tr", null, headCells)), tbody)));
 }
 
-  function clearHistory() { histCache.clear(); }
+  function clearHistory() { histCache.clear(); fixCache.clear(); }
 
   // renderTable is also used by the USB page, which still lives in app.js.
   // historySize is test-only (test/harness-driver.js): it lets the browser check see that the

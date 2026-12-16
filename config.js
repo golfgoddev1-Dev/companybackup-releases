@@ -13,5 +13,9 @@ export const SUPABASE_ANON_KEY = "sb_publishable_SZbV44TuCOg8Op467zCDlg_Oaepg-U2
 export const PBKDF2_SALT = "UsbGuardFleet-2026-v1";
 export const PBKDF2_ITERATIONS = 100_000;
 
+// Admin account names IT allows in Administrators (case-insensitive). Anyone else in that group is flagged.
+// Empty = that one check is skipped. Fill in before relying on the "admin นอกรายการ" alert.
+export const APPROVED_ADMINS = ["itadmin"];
+
 // Admin login on the backup page (backup.html) is signed out after this much idle time.
 export const IDLE_LOGOUT_MS = 30 * 60 * 1000;

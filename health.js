@@ -1,4 +1,6 @@
 // Fleet health alerts: pure logic, no DOM, so it can be tested with node (test/test-health.mjs).
+import { adminIssues } from "./admin-status.js";
+import { APPROVED_ADMINS } from "./config.js";
 // Reads one machine's decrypted inventory (`inv.data`) and flags what needs attention.
 const isOn = v => v === true || /^(on|enabled|true|yes|protected|protection on|1)$/i.test(String(v)) || String(v).includes("เปิด");
 const isOff = v => v === false || /^(off|disabled|false|no|unprotected|protection off|0)$/i.test(String(v)) || String(v).includes("ปิด");
@@ -28,6 +30,8 @@ export function healthIssues(data) {
   if (isOn(s.rdpEnabled)) out.push({ key: "rdp", sev: "warn", label: "เปิด Remote Desktop (RDP)" });
   const blOff = (s.bitLocker || []).filter(b => isOff(b.protectionStatus)); // "Unknown" (locked/unreadable volume) is not "off"
   if (blOff.length) out.push({ key: "bitlocker", sev: "warn", label: `BitLocker ไม่ได้เปิด ${blOff.length}/${s.bitLocker.length} ไดรฟ์` });
+
+  out.push(...adminIssues(data, APPROVED_ADMINS));
 
   const rank = { bad: 0, warn: 1 };
   return out.sort((a, b) => rank[a.sev] - rank[b.sev]);

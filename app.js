@@ -6,6 +6,8 @@ import { parseImportFile, uploadMachine } from "./import.js";
 import { buildSchedule, DEFAULTS as CHECKUP_DEFAULTS, thaiDate, thaiShortDate, thaiTime } from "./checkup-schedule.js";
 import { groupEmails, groupStats, ownerName } from "./email-groups.js";
 import { healthIssues, healthSeverity, securityChecklist } from "./health.js";
+import { adminIssues } from "./admin-status.js";
+import { APPROVED_ADMINS } from "./config.js";
 import { licenseIssues, appsToVerify } from "./license-rules.js";
 import { buildTimeline, ownerTimeline } from "./history.js";
 import { SCAN_GIVE_UP_MS, AGENT_OFFLINE_MS } from "./scan-state.js";
@@ -178,6 +180,8 @@ const FILTERS = [
   { key: "none", label: "ยังไม่ลงโปรแกรมล็อค", test: m => !m.usb },
   { key: "blocked", label: "มีอุปกรณ์ถูกบล็อก", test: m => m.usb?.blocked_count > 0 },
   { key: "health", label: "ต้องดูแลเครื่อง", test: m => !!healthSeverity(m.inv?.data) },
+  { key: "adminbad", label: "สิทธิ์ admin ยังไม่เรียบร้อย", test: m => !!m.inv?.data && adminIssues(m.inv.data, APPROVED_ADMINS).length > 0 },
+  { key: "adminok", label: "สิทธิ์ admin เรียบร้อย", test: m => !!m.inv?.data && adminIssues(m.inv.data, APPROVED_ADMINS).length === 0 },
   { key: "noowner", label: "ยังไม่ระบุเจ้าของ", test: m => !m.info?.owner_name },
   { key: "noscan", label: "ยังไม่มีข้อมูลเครื่อง", test: m => !m.pc },
 ];

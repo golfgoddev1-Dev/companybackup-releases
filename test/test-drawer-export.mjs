@@ -23,10 +23,15 @@ const state = createState({
 const machines = () => [machine];
 const toast = toastSpy();
 
+// Fake Supabase query chain for the AdminFix tab: from().select().eq().order().limit() resolves to the rows.
+const fixRows = [{ run_at: "2026-12-16T09:00:00Z", run_by: "it", findings_before: 3, findings_after: 0,
+  actions: [{ kind: "CreateAdmin", target: "itadmin", ok: true }, { kind: "Demote", target: "somchai", ok: false }] }];
+const fakeClient = { from: () => { const q = { select: () => q, eq: () => q, order: () => q, limit: async () => ({ data: fixRows, error: null }) }; return q; } };
+
 const drawer = createDrawer({
   $: (s) => el(s), CATEGORIES: [{ key: "hardware", label: "ฮาร์ดแวร์", icon: "cpu" }],
   OWNER_FIELDS: [["first_name", "ชื่อ"], ["department", "แผนก"]], badge, h, machines, state, toast,
-  buildTimeline: () => [], ownerTimeline: () => [], client: {}, copyText: noop, decryptPayload: async () => "{}",
+  buildTimeline: () => [], ownerTimeline: () => [], client: fakeClient, copyText: noop, decryptPayload: async () => "{}",
   createDeviceScene: () => ({ setScreen: noop, dispose: noop }), fmtDate: () => "1 ธ.ค. 2569", icon,
   label: (k) => k, liveTime: () => "—", refresh: noop, securityChecklist: () => ({ score: 80, passed: 4, known: 5, grade: { tone: "ok", label: "ดี" }, items: [] }),
   serialLine: (id) => h("div", { class: "serial" }, id), syncScenes: noop, thaiShortDate: () => "1 ธ.ค. 2569",
@@ -40,11 +45,19 @@ drawer.openDrawer("SN-1");
 const panel = el("#drawerPanel");
 assert.ok(panel.children.length >= 3, "drawer shell built (head, tabs, body)");
 assert.equal(el("#dTitle").textContent, "PC-1", "title shows the hostname");
-assert.equal(el("#dTabs").children.length, 8, "overview + history + 4 inventory tabs + raw + the ink bar");
+assert.equal(el("#dTabs").children.length, 9, "overview + adminfix + history + 4 inventory tabs + raw + the ink bar");
 assert.ok(el("#dBody").children.length >= 1, "overview pane rendered");
 assert.match(el("#dBody").textContent, /สเปกเครื่อง/);
 assert.equal(el("#ownerForm").elements.first_name.value, "", "owner form filled from machine_info");
 assert.equal(drawer.current().id, "SN-1", "current() finds the open machine");
+state.tab = "adminfix"; state.drawerVersion = null; drawer.renderDrawer();
+assert.match(el("#dBody").textContent, /กำลังโหลด/, "AdminFix tab fetches on open");
+await new Promise(r => setTimeout(r, 0));
+const fixText = el("#dBody").textContent;
+assert.match(fixText, /ปัญหา 3 → 0/, "AdminFix run shows findings before -> after");
+assert.match(fixText, /สร้างบัญชี admin \(itadmin\)/, "action kind is translated");
+assert.match(fixText, /เอาออกจาก Administrators \(somchai\) — ไม่สำเร็จ/, "failed action is marked");
+state.tab = "overview";
 drawer.closeDrawer();
 assert.equal(state.openId, null, "closeDrawer clears the selection");
 
