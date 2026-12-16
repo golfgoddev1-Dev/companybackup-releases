@@ -152,7 +152,7 @@
   background: var(--border);
   overflow: hidden;
 }
-.bk-stat { flex: 1 1 150px; min-width: 138px; padding: 13px 15px; background: var(--surface); }
+.bk-stat { flex: 1 1 118px; min-width: 104px; padding: 13px 15px; background: var(--surface); }
 .bk-stat b {
   display: block;
   font-size: 25px; font-weight: 600; line-height: 1.1; letter-spacing: -0.6px;
